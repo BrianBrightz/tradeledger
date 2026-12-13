@@ -1,0 +1,2 @@
+export const PSYCHOLOGY_QUESTIONS=['Followed my trading plan','Respected my stop-loss','Risked more than planned','Entered too early','Entered too late','Moved stop-loss without a valid reason','Closed too early','Took a revenge trade','Experienced FOMO','Was calm and focused'];
+export function validateTradeRecord(t){if(!String(t.symbol||'').trim())return 'Instrument is required.';if(!t.entryDate)return 'Entry date is required.';if(t.status==='Closed'&&t.pnl!==''&&t.pnl!=null&&!Number.isFinite(Number(t.pnl)))return 'Realized P&L must be a valid number.';return null;}
