@@ -1,0 +1,1 @@
+export function dailyResults(trades){const out={};for(const t of trades){if(t.status!=='Closed'||t.pnl===''||!Number.isFinite(Number(t.pnl)))continue;const day=String(t.exitDate||'').slice(0,10);if(!day)continue;out[day]??={pnl:0,count:0,trades:[]};out[day].pnl+=Number(t.pnl);out[day].count++;out[day].trades.push(t);}return out;}
