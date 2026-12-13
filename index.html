@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10151f">
+  <meta name="description" content="Private, local-first trading journal and risk calculator.">
+  <title>TradeLedger — Trading Journal</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="#" aria-label="TradeLedger home"><span class="brand-mark">T</span><span>TradeLedger<small>TRADING WORKSPACE</small></span></a>
+    <nav id="nav" aria-label="Main navigation">
+      <button class="nav-item active" data-view="dashboard">▦ <span>Dashboard</span></button>
+      <button class="nav-item" data-view="calculator">⌗ <span>Risk calculator</span></button>
+      <button class="nav-item" data-view="journal">▤ <span>Trade journal</span></button>
+      <button class="nav-item" data-view="planner">◷ <span>Trade planner</span></button>
+      <button class="nav-item" data-view="calendar">▦ <span>Calendar</span></button>
+      <button class="nav-item" data-view="analytics">⌁ <span>Analytics</span></button>
+      <button class="nav-item" data-view="settings">⚙ <span>Settings</span></button>
+      <button class="nav-item" data-view="backup">⇅ <span>Backup & restore</span></button>
+    </nav>
+    <div class="sidebar-foot"><span class="privacy-dot"></span> Private local storage <small>Your data stays in this browser</small></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div><div class="eyebrow">TRADING WORKSPACE</div><h1 id="page-title">Dashboard</h1></div>
+      <div class="top-actions"><span class="local-pill"><i></i> LOCAL MODE</span><button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button></div>
+    </header>
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <section id="view" class="view" aria-live="polite"></section>
+    <footer class="footer">TradeLedger is a journal and estimation tool, not a broker or signal service. All risk figures are estimates.</footer>
+  </main>
+</div>
+<dialog id="trade-dialog" class="modal"><form id="trade-form" method="dialog">
+  <div class="modal-head"><div><div class="eyebrow">TRADE RECORD</div><h2 id="trade-dialog-title">Add trade</h2></div><button type="button" class="icon-btn" id="close-trade">✕</button></div>
+  <input type="hidden" name="id">
+  <div class="form-grid">
+    <label>Instrument<input name="symbol" value="XAUUSD" required></label>
+    <label>Category<select name="category"><option>Forex</option><option>Gold / Metals</option><option>Crypto</option><option>Indices</option><option>Other</option></select></label>
+    <label>Direction<select name="direction"><option>Buy</option><option>Sell</option></select></label>
+    <label>Status<select name="status"><option>Planned</option><option>Open</option><option>Closed</option><option>Cancelled</option></select></label>
+    <label>Entry date/time<input name="entryDate" type="datetime-local" required></label>
+    <label>Exit date/time<input name="exitDate" type="datetime-local"></label>
+    <label>Entry price<input name="entry" type="number" step="any"></label>
+    <label>Stop loss<input name="stop" type="number" step="any"></label>
+    <label>Take profit<input name="target" type="number" step="any"></label>
+    <label>Exit price<input name="exit" type="number" step="any"></label>
+    <label>Lot / position size<input name="lots" type="number" step="any" min="0"></label>
+    <label>Account balance at entry<input name="balance" type="number" step="any" min="0"></label>
+    <label>Planned risk %<input name="riskPct" type="number" step="any" min="0"></label>
+    <label>Actual realized P&amp;L<input name="pnl" type="number" step="any"></label>
+    <label>Trading costs<input name="costs" type="number" step="any" min="0"></label>
+    <label>Strategy<input name="strategy" placeholder="e.g. Breakout"></label>
+    <label>Setup type<input name="setup" placeholder="e.g. Retest"></label>
+    <label>Trading session<select name="session"><option value="">Select…</option><option>Asia</option><option>London</option><option>New York</option><option>Overlap</option></select></label>
+    <label>Emotion before<select name="emotionBefore"><option value="">Select…</option><option>Calm</option><option>Confident</option><option>Anxious</option><option>Fearful</option><option>FOMO</option><option>Frustrated</option></select></label>
+    <label>Emotion during<select name="emotionDuring"><option value="">Select…</option><option>Calm</option><option>Confident</option><option>Anxious</option><option>Fearful</option><option>FOMO</option><option>Frustrated</option></select></label>
+    <label>Emotion after<select name="emotionAfter"><option value="">Select…</option><option>Calm</option><option>Confident</option><option>Anxious</option><option>Fearful</option><option>FOMO</option><option>Frustrated</option></select></label>
+    <label>Followed plan?<select name="followed"><option value="">Not assessed</option><option>Yes</option><option>No</option><option>Partly</option></select></label>
+    <label>Respected stop-loss?<select name="respectedStop"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label>Risked more than planned?<select name="overRisk"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label>Entry timing<select name="entryTiming"><option value="">Not assessed</option><option>On time</option><option>Too early</option><option>Too late</option></select></label>
+    <label>Moved stop without reason?<select name="movedStop"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label>Closed too early?<select name="closedEarly"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label>Revenge trade?<select name="revenge"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label>FOMO present?<select name="fomo"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label>Calm and focused?<select name="calm"><option value="">Not assessed</option><option>Yes</option><option>No</option></select></label>
+    <label class="span-2">Reason for entry<textarea name="reasonEntry" rows="2"></textarea></label>
+    <label class="span-2">Market conditions<textarea name="marketConditions" rows="2"></textarea></label>
+    <label class="span-2">Setup invalidation conditions<textarea name="invalidates" rows="2"></textarea></label>
+    <label class="span-2">Reason for exit<textarea name="reasonExit" rows="2"></textarea></label>
+    <label>Tags<input name="tags" placeholder="e.g. breakout, A+ setup"></label>
+    <label>Chart screenshot (JPG, PNG, WebP; max 2 MB)<input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    <label><span>Screenshot options</span><span><input name="removeScreenshot" type="checkbox" style="width:auto"> Remove saved screenshot</span></label>
+    <label class="span-2">What did I learn / improve next time?<textarea name="reviewNotes" rows="2"></textarea></label>
+    <label class="span-2">Notes<textarea name="notes" rows="3"></textarea></label>
+  </div>
+  <div class="modal-actions"><button type="button" class="btn ghost" id="cancel-trade">Cancel</button><button class="btn primary" type="submit">Save trade</button></div>
+</form></dialog>
+
+<dialog id="image-dialog" class="modal"><div class="modal-head"><h2>Trade chart screenshot</h2><button type="button" class="icon-btn" id="close-image">✕</button></div><img id="trade-image-preview" alt="Saved trade chart screenshot" style="display:block;max-width:100%;max-height:70vh;margin:auto;border-radius:10px"></dialog>
+<dialog id="plan-dialog" class="modal"><form id="plan-form" method="dialog">
+  <div class="modal-head"><div><div class="eyebrow">PRE-TRADE WORKSPACE</div><h2 id="plan-dialog-title">New trade plan</h2></div><button type="button" class="icon-btn" id="close-plan">✕</button></div>
+  <input type="hidden" name="id">
+  <div class="form-grid">
+    <label>Instrument<input name="symbol" value="XAUUSD" required></label><label>Direction<select name="direction"><option>Buy</option><option>Sell</option></select></label>
+    <label>Planned entry<input name="entry" type="number" step="any"></label><label>Stop loss<input name="stop" type="number" step="any"></label><label>Take profit<input name="target" type="number" step="any"></label><label>Lot size<input name="lots" type="number" min="0" step="any"></label>
+    <label>Account balance<input name="balance" type="number" min="0" step="any"></label><label>Risk %<input name="riskPct" type="number" min="0" max="100" step="any"></label><label>Strategy<input name="strategy"></label><label>Planned date<input name="date" type="date"></label>
+    <label class="span-2">Setup description<textarea name="reason" rows="2"></textarea></label><label class="span-2">Market conditions<textarea name="conditions" rows="2"></textarea></label><label class="span-2">What invalidates this setup?<textarea name="invalidates" rows="2"></textarea></label><label class="span-2">Notes<textarea name="notes" rows="2"></textarea></label>
+  </div><div class="modal-actions"><button type="button" class="btn ghost" id="cancel-plan">Cancel</button><button class="btn primary" type="submit">Save plan</button></div>
+</form></dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
