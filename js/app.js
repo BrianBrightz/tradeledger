@@ -34,6 +34,37 @@ function scheduleCloudSync(){
     });
   },1200);
 }
+async function syncScreenshotsToCloud(userId,snapshot){
+  const uploaded=new Set();
+  for(const account of snapshot.accounts){
+    for(const trade of account.data.trades||[]){
+      const id=String(trade.screenshotId||"");
+      if(!id||uploaded.has(id))continue;
+      const image=await getImage(id);
+      if(!image?.blob)continue;
+      const path=userId+"/"+id;
+      const {error}=await supabase.storage.from("trade-screenshots").upload(path,image.blob,{contentType:image.type||image.blob.type||"image/jpeg",upsert:true});
+      if(error)throw error;
+      uploaded.add(id);
+    }
+  }
+}
+async function restoreScreenshotsFromCloud(userId,rows){
+  const ids=new Set();
+  for(const row of rows||[]){
+    for(const trade of row.account_data?.trades||[]){
+      if(trade.screenshotId)ids.add(String(trade.screenshotId));
+    }
+  }
+  for(const id of ids){
+    const {data:blob,error}=await supabase.storage.from("trade-screenshots").download(userId+"/"+id);
+    if(error){
+      console.warn("A cloud screenshot could not be restored:",id,error.message);
+      continue;
+    }
+    if(blob)await putImage(id,new File([blob],"chart-"+id,{type:blob.type||"image/jpeg"}));
+  }
+}
 async function syncAccountsToCloud(userId,revision){
   if(!cloudSyncPending||!data||cloudSyncUserId!==userId)return;
   const snapshot=getAccountStoreSnapshot(data);
@@ -54,6 +85,7 @@ async function syncAccountsToCloud(userId,revision){
       if(error)throw error;
     }
   }
+  await syncScreenshotsToCloud(userId,snapshot);
   if(cloudSyncUserId===userId&&cloudSyncRevision===revision){
     cloudSyncPending=false;
     toast("Cloud sync complete. Your latest account changes are backed up.");
@@ -229,7 +261,10 @@ async function enterWorkspace(user){
       .eq("user_id",user.id)
       .order("created_at",{ascending:true});
     if(cloudReadError)throw cloudReadError;
-    if(cloudRows?.length)restoredFromCloud=restoreAccountStoreFromCloud(cloudRows);
+    if(cloudRows?.length){
+      restoredFromCloud=restoreAccountStoreFromCloud(cloudRows);
+      if(restoredFromCloud)await restoreScreenshotsFromCloud(user.id,cloudRows);
+    }
   }
   cloudSyncUserId=user.id;
   data=loadData();
