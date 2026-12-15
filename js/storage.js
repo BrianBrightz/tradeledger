@@ -37,6 +37,29 @@ export function hasStorageData(){
   return localStorage.getItem(KEY)!==null;
 }
 /**
+ * Add cloud accounts that are missing locally. Existing local accounts and the
+ * active account are preserved exactly; no cloud rows are modified.
+ */
+export function restoreMissingAccountsFromCloud(rows){
+  const raw=localStorage.getItem(KEY);
+  if(!raw)throw new Error("Local account storage is not available. Sign in again before restoring.");
+  const parsed=JSON.parse(raw);
+  if(!Array.isArray(parsed.accounts))throw new Error("Local account storage is not in the expected format. No data was changed.");
+  if(!Array.isArray(rows))throw new Error("Cloud account list is invalid. No data was changed.");
+  const existingIds=new Set(parsed.accounts.map(account=>String(account.id)));
+  const additions=rows.filter(row=>row?.id&&!existingIds.has(String(row.id))).map(row=>{
+    if(!row.name||!row.account_data||typeof row.account_data!=="object"||Array.isArray(row.account_data)){
+      throw new Error("A cloud account record is incomplete. No local data was changed.");
+    }
+    return {id:String(row.id),name:String(row.name),createdAt:row.created_at||new Date().toISOString(),data:normalize(row.account_data)};
+  });
+  if(additions.length){
+    const next={...parsed,schemaVersion:4,accounts:[...parsed.accounts,...additions],activeAccountId:parsed.activeAccountId||parsed.accounts[0]?.id||additions[0].id};
+    localStorage.setItem(KEY,JSON.stringify(next));
+  }
+  return additions;
+}
+/**
  * Restore cloud account rows only into an empty user-scoped local store.
  * Existing local records are never overwritten by this recovery path.
  */
