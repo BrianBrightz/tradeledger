@@ -9,6 +9,7 @@ import {validateTradeRecord} from "./journal.js";
 import {newPlan} from "./planner.js";
 import {validateProfile} from "./settings.js";
 import {TRADE_COLUMNS,csvEncode,parseCSV} from "./import-export.js";
+import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth.js";
 
 let data=loadData(), view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange=data.settings.dashboardRange||"all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -80,5 +81,48 @@ function editProfile(symbol){const old=symbol?profile(symbol):{};const sym=promp
 $("#close-image").onclick=()=>{$("#image-dialog").close();const im=$("#trade-image-preview");if(im.src.startsWith("blob:"))URL.revokeObjectURL(im.src);im.src="";};$("#close-plan").onclick=()=>$("#plan-dialog").close();$("#cancel-plan").onclick=()=>$("#plan-dialog").close();$("#plan-form").onsubmit=e=>{e.preventDefault();const f=e.currentTarget,t=Object.fromEntries(new FormData(f).entries());if(!t.symbol.trim()){toast("Instrument is required.",true);return;}t.id=t.id||freshId();["entry","stop","target","lots","balance","riskPct"].forEach(k=>{if(t[k]!=="")t[k]=Number(t[k]);});t.status="Planned";const exists=data.plans.some(x=>x.id===t.id);data.plans=exists?data.plans.map(x=>x.id===t.id?t:x):[...data.plans,t];try{saveData(data);}catch(err){toast(err.message,true);return;}$("#plan-dialog").close();render();toast("Trade plan saved.");};
 $("#close-trade").onclick=()=>$("#trade-dialog").close();$("#cancel-trade").onclick=()=>$("#trade-dialog").close();
 $("#trade-form").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),t=Object.fromEntries(fd.entries()),file=fd.get('screenshot');const recordError=validateTradeRecord(t);if(recordError){toast(recordError,true);return;}if(t.status==="Closed"&&(t.pnl===""||!Number.isFinite(Number(t.pnl)))){if(!confirm("No actual realized P&L is entered. Save closed trade without a realized result?"))return;}const existing= t.id && data.trades.find(x=>x.id===t.id);t.id=t.id||freshId();if(existing?.screenshotId)t.screenshotId=existing.screenshotId;if(t.removeScreenshot){await deleteImage(existing?.screenshotId||t.id);t.screenshotId="";}if(file instanceof File&&file.size){try{t.screenshotId=t.id;await putImage(t.id,file);}catch(err){toast(err.message,true);return;}}else if(!existing?.screenshotId)t.screenshotId='';delete t.screenshot;delete t.removeScreenshot;["entry","stop","target","exit","lots","balance","riskPct","pnl","costs"].forEach(k=>{if(t[k]!=="")t[k]=Number(t[k]);});if(t.id&&data.trades.some(x=>x.id===t.id))data.trades=data.trades.map(x=>x.id===t.id?t:x);else data.trades.push(t);try{saveData(data);}catch(err){toast(err.message,true);return;}$("#trade-dialog").close();render();toast("Trade saved.");};
-function start(){render();bind();if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}}
+
+let authMode="signin", authBusy=false;
+const authRoot=$("#auth-screen");
+function showAuth(message="",isError=false){
+  document.body.classList.add("auth-locked");
+  $("#sign-out")?.setAttribute("hidden","");
+  authRoot.innerHTML=`<main class="auth-card"><div class="auth-brand"><span class="brand-mark">T</span><div><strong>TradeLedger</strong><small>TRADING WORKSPACE</small></div></div><div class="eyebrow">YOUR PRIVATE TRADING WORKSPACE</div><h1>${authMode==="signup"?"Create your account":"Welcome back"}</h1><p class="auth-intro">${authMode==="signup"?"Register to create your private TradeLedger login.":"Sign in to continue to your TradeLedger workspace."}</p><form id="auth-form"><label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label><label>Password<input name="password" type="password" autocomplete="${authMode==="signup"?"new-password":"current-password"}" minlength="8" placeholder="At least 8 characters" required></label><button class="btn primary auth-submit" type="submit">${authMode==="signup"?"Create account":"Sign in"}</button></form><p class="auth-switch">${authMode==="signup"?'Already registered? <button type="button" data-auth-mode="signin">Sign in</button>':'New to TradeLedger? <button type="button" data-auth-mode="signup">Create an account</button>'}</p><p class="auth-message ${isError?"error":""}" role="status"></p><p class="tiny">Your existing browser data remains on this device. This login step does not upload or migrate it.</p></main>`;
+  const messageNode=authRoot.querySelector(".auth-message");if(messageNode)messageNode.textContent=message;
+  authRoot.querySelector("[data-auth-mode]")?.addEventListener("click",e=>{authMode=e.currentTarget.dataset.authMode;showAuth();});
+  $("#auth-form").addEventListener("submit",async e=>{
+    e.preventDefault();if(authBusy)return;authBusy=true;
+    const form=e.currentTarget,button=form.querySelector("button[type=submit]"),email=form.elements.email.value.trim(),password=form.elements.password.value;
+    button.disabled=true;button.textContent=authMode==="signup"?"Creating account…":"Signing in…";
+    try{
+      if(authMode==="signup"){
+        const result=await signUpWithEmail(email,password);
+        if(result.session){await enterWorkspace(result.user);}
+        else{showAuth("Registration submitted. Check your inbox for the confirmation email, then return here and sign in.");}
+      }else{
+        const result=await signInWithEmail(email,password);
+        await enterWorkspace(result.user);
+      }
+    }catch(err){showAuth(err?.message||"Authentication failed. Please try again.",true);}
+    finally{authBusy=false;}
+  });
+}
+async function enterWorkspace(){
+  document.body.classList.remove("auth-locked");
+  const logout=$("#sign-out");if(logout){logout.removeAttribute("hidden");logout.onclick=handleSignOut;}
+  render();bind();
+  if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
+}
+async function handleSignOut(){
+  try{await signOutUser();showAuth("You have signed out.");}
+  catch(err){toast(err?.message||"Could not sign out.",true);}
+}
+async function start(){
+  try{
+    const user=await getCurrentUser();
+    if(user){await enterWorkspace();}
+    else showAuth();
+  }catch(err){showAuth("Could not check your login session: "+(err?.message||"Please refresh and try again."),true);}
+}
+
 start();
