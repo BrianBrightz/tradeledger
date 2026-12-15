@@ -282,7 +282,7 @@ async function handleSignOut(){
 async function start(){
   try{
     const user=await getCurrentUser();
-    if(user){await enterWorkspace();}
+    if(user){await enterWorkspace(user);}
     else showAuth();
   }catch(err){showAuth("Could not check your login session: "+(err?.message||"Please refresh and try again."),true);}
 }
