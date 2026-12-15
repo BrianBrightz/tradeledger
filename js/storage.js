@@ -204,3 +204,19 @@ export function getAccountStoreSnapshot(data){
     })
   };
 }
+
+
+export function removeAccount(data,id){
+  saveData(data);
+  const raw=localStorage.getItem(KEY);
+  if(!raw)throw new Error('Local account storage is unavailable.');
+  const parsed=JSON.parse(raw);
+  if(!Array.isArray(parsed.accounts))throw new Error('Local account storage is not in the expected format.');
+  if(!parsed.accounts.some(account=>String(account.id)===String(id)))throw new Error('The selected account could not be found.');
+  if(parsed.accounts.length<=1)throw new Error('TradeLedger must keep at least one account.');
+  const accounts=parsed.accounts.filter(account=>String(account.id)!==String(id));
+  const activeAccountId=String(parsed.activeAccountId)===String(id)?accounts[0].id:parsed.activeAccountId;
+  const next={...parsed,schemaVersion:4,accounts,activeAccountId};
+  localStorage.setItem(KEY,JSON.stringify(next));
+  return unpack(next);
+}
