@@ -13,7 +13,8 @@ import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth
 import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
-let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve();
+let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve(), cloudSyncStatus="checking";
+function updateCloudStatus(state,label,detail=""){cloudSyncStatus=state;const el=$("#cloud-status");if(el){el.dataset.state=state;el.querySelector("span").textContent=label;el.title=detail||label;}}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const root=$("#view"), notice=$("#notice");
 const profile=symbol=>data.profiles.find(p=>p.symbol.toUpperCase()===String(symbol).toUpperCase());
@@ -29,13 +30,15 @@ function stableJson(value){
 function scheduleCloudSync(){
   if(!cloudSyncUserId||!data)return;
   cloudSyncPending=true;
+  updateCloudStatus(navigator.onLine?"pending":"offline",navigator.onLine?"SYNC PENDING":"OFFLINE · SAVED LOCALLY",navigator.onLine?"A cloud save is queued.":"Changes are stored on this device and will sync when internet returns.");
   cloudSyncRevision++;
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer=setTimeout(()=>{
-    if(!navigator.onLine){toast("Saved on this device. Cloud sync is waiting for an internet connection.");return;}
+    if(!navigator.onLine){updateCloudStatus("offline","OFFLINE · SAVED LOCALLY","Changes are stored on this device and will sync when internet returns.");toast("Saved on this device. Cloud sync is waiting for an internet connection.");return;}
     const userId=cloudSyncUserId, revision=cloudSyncRevision;
+    updateCloudStatus("syncing","SYNCING…","TradeLedger is checking and saving your changes to the cloud.");
     cloudSyncChain=cloudSyncChain.then(()=>syncAccountsToCloud(userId,revision)).catch(error=>{
-      if(cloudSyncUserId===userId)toast("Saved locally, but cloud sync failed: "+(error?.message||"Please try again when online."),true);
+      if(cloudSyncUserId===userId){const conflict=String(error?.message||"").includes("Sync paused to protect your data");updateCloudStatus(conflict?"conflict":"error",conflict?"REVIEW CONFLICT":"SYNC FAILED",error?.message||"Please try again when online.");toast("Saved locally, but cloud sync failed: "+(error?.message||"Please try again when online."),true);}
     });
   },1200);
 }
@@ -133,11 +136,16 @@ async function syncAccountsToCloud(userId,revision){
   await syncScreenshotsToCloud(userId,snapshot);
   if(cloudSyncUserId===userId&&cloudSyncRevision===revision){
     cloudSyncPending=false;
+    updateCloudStatus("synced","CLOUD SYNCED","Your latest changes are saved in the cloud.");
     toast("Cloud sync complete. Changes were checked against the last shared version.");
   }
 }
 window.addEventListener("online",()=>{
   if(cloudSyncPending&&cloudSyncUserId)scheduleCloudSync();
+  else if(cloudSyncUserId)updateCloudStatus("synced","CLOUD CONNECTED","Internet connection restored. No pending local changes.");
+});
+window.addEventListener("offline",()=>{
+  if(cloudSyncUserId)updateCloudStatus("offline",cloudSyncPending?"OFFLINE · SAVED LOCALLY":"OFFLINE",cloudSyncPending?"Your changes remain on this device and will sync when internet returns.":"Cloud access is unavailable until internet returns.");
 });
 function persist(){try{saveData(data);render();}catch(e){toast(e.message,true);}}
 function toast(msg,error=false){notice.textContent=msg;notice.className="notice show"+(error?" error":"");setTimeout(()=>notice.classList.remove("show"),4200);}
@@ -438,6 +446,7 @@ async function enterWorkspace(user){
   }
   setCloudSyncBaseline(initialBaseline);
   cloudSyncUserId=user.id;
+  updateCloudStatus(navigator.onLine?"synced":"offline",navigator.onLine?"CLOUD CONNECTED":"OFFLINE",navigator.onLine?"Signed in. Cloud access is available.":"Signed in. Changes will be saved locally until internet returns.");
   dashboardRange=data.settings.dashboardRange||"all";
   document.body.classList.remove("auth-locked");
   const logout=$("#sign-out");if(logout){logout.removeAttribute("hidden");logout.onclick=handleSignOut;}
@@ -446,7 +455,7 @@ async function enterWorkspace(user){
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
-  try{await signOutUser();cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);data=null;showAuth("You have signed out.");}
+  try{await signOutUser();cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);updateCloudStatus("checking","SIGNED OUT","Sign in to connect to your private cloud.");data=null;showAuth("You have signed out.");}
   catch(err){toast(err?.message||"Could not sign out.",true);}
 }
 async function start(){
