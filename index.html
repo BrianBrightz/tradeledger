@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
-<body>
+<body class="auth-locked">
+<div id="auth-screen" class="auth-screen" aria-live="polite"></div>
 <div class="app-shell">
   <aside class="sidebar">
     <a class="brand" href="#" aria-label="TradeLedger home"><span class="brand-mark">T</span><span>TradeLedger<small>TRADING WORKSPACE</small></span></a>
@@ -28,7 +29,7 @@
   <main class="main">
     <header class="topbar">
       <div><div class="eyebrow">TRADING WORKSPACE</div><h1 id="page-title">Dashboard</h1></div>
-      <div class="top-actions"><label class="account-picker-label" for="account-switcher">ACCOUNT</label><select id="account-switcher" aria-label="Switch trading account"></select><button id="add-account" class="btn small" type="button">＋ Add account</button><span class="local-pill"><i></i> LOCAL MODE</span><button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button></div>
+      <div class="top-actions"><label class="account-picker-label" for="account-switcher">ACCOUNT</label><select id="account-switcher" aria-label="Switch trading account"></select><button id="add-account" class="btn small" type="button">＋ Add account</button><span class="local-pill"><i></i> LOCAL MODE</span><button id="sign-out" class="btn small" type="button" hidden>Sign out</button><button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button></div>
     </header>
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
     <section id="view" class="view" aria-live="polite"></section>
