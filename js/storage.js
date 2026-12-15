@@ -1,6 +1,9 @@
 const LEGACY_KEY = "tradeledger.data.v1";
 const OWNER_KEY = "tradeledger.local-owner.v1";
+const GUEST_KEY = "tradeledger.guest.v1";
 let KEY = LEGACY_KEY;
+
+export function setStorageGuest(){ KEY=GUEST_KEY; }
 
 export function getLegacyAccountIds(){
   const raw=localStorage.getItem(LEGACY_KEY);
