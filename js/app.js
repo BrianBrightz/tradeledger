@@ -1,4 +1,4 @@
-import {loadData,saveData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds} from "./storage.js";
+import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds} from "./storage.js";
 import {money,pct,esc,num,sum,closed,download,csvCell,dateOnly} from "./utils.js";
 import {validateTrade,estimate,lotByRisk} from "./calculator.js";
 import {exportImages,importImages,putImage,getImage,deleteImage,clearImages} from "./attachments.js";
@@ -13,9 +13,54 @@ import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth
 import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
+let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncChain=Promise.resolve();
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const root=$("#view"), notice=$("#notice");
 const profile=symbol=>data.profiles.find(p=>p.symbol.toUpperCase()===String(symbol).toUpperCase());
+function saveData(value){
+  saveLocalData(value);
+  if(cloudSyncUserId&&value===data)scheduleCloudSync();
+}
+function scheduleCloudSync(){
+  if(!cloudSyncUserId||!data)return;
+  cloudSyncPending=true;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer=setTimeout(()=>{
+    if(!navigator.onLine){toast("Saved on this device. Cloud sync is waiting for an internet connection.");return;}
+    const userId=cloudSyncUserId;
+    cloudSyncChain=cloudSyncChain.then(()=>syncAccountsToCloud(userId)).catch(error=>{
+      if(cloudSyncUserId===userId)toast("Saved locally, but cloud sync failed: "+(error?.message||"Please try again when online."),true);
+    });
+  },1200);
+}
+async function syncAccountsToCloud(userId){
+  if(!cloudSyncPending||!data||cloudSyncUserId!==userId)return;
+  const snapshot=getAccountStoreSnapshot(data);
+  const user=await getCurrentUser();
+  if(!user?.id||user.id!==userId)throw new Error("Your login changed before sync. No cloud records were changed.");
+  const {data:existingRows,error:readError}=await supabase.from("trading_accounts").select("id").eq("user_id",userId);
+  if(readError)throw readError;
+  const existingIds=new Set((existingRows||[]).map(row=>String(row.id)));
+  const now=new Date().toISOString();
+  for(const account of snapshot.accounts){
+    const payload={name:account.name,account_data:account.data,updated_at:now};
+    if(existingIds.has(account.id)){
+      const {data:updatedRows,error}=await supabase.from("trading_accounts").update(payload).eq("id",account.id).eq("user_id",userId).select("id");
+      if(error)throw error;
+      if(!updatedRows?.length)throw new Error("Cloud ownership could not be verified for account "+account.name+".");
+    }else{
+      const {error}=await supabase.from("trading_accounts").insert({id:account.id,user_id:userId,name:account.name,account_data:account.data,created_at:account.createdAt,updated_at:now});
+      if(error)throw error;
+    }
+  }
+  if(cloudSyncUserId===userId){
+    cloudSyncPending=false;
+    toast("Cloud sync complete. Your latest account changes are backed up.");
+  }
+}
+window.addEventListener("online",()=>{
+  if(cloudSyncPending&&cloudSyncUserId)scheduleCloudSync();
+});
 function persist(){try{saveData(data);render();}catch(e){toast(e.message,true);}}
 function toast(msg,error=false){notice.textContent=msg;notice.className="notice show"+(error?" error":"");setTimeout(()=>notice.classList.remove("show"),4200);}
 function setTheme(){document.body.classList.toggle("light",data.settings.theme==="light");}
@@ -53,8 +98,8 @@ function filteredTrades(){let q=($("#trade-search")?.value||"").toLowerCase(),s=
 function bind(){
   $("#nav").onclick=e=>{const b=e.target.closest("[data-view]");if(b){view=b.dataset.view;render();}};
   $("#theme-toggle").onclick=()=>{data.settings.theme=data.settings.theme==="light"?"dark":"light";persist();};
-  $("#account-switcher")?.addEventListener("change",e=>{try{data=switchAccount(data,e.target.value);dashboardRange=data.settings.dashboardRange||"all";render();toast("Account switched. Its journal and analytics are now active.");}catch(err){toast(err.message,true);}});
-  $("#add-account")?.addEventListener("click",()=>{const name=prompt("Name your new trading account (for example, Exness Demo):");if(name===null)return;try{data=createAccount(data,name);dashboardRange="all";dashboardFrom="";dashboardTo="";dashboardInstrument="";dashboardStrategy="";analyticsFrom="";analyticsTo="";view="dashboard";render();toast("New account created. It has a separate journal, balance, plans and analytics.");}catch(err){toast(err.message,true);}});
+  $("#account-switcher")?.addEventListener("change",e=>{try{data=switchAccount(data,e.target.value);scheduleCloudSync();dashboardRange=data.settings.dashboardRange||"all";render();toast("Account switched. Its journal and analytics are now active.");}catch(err){toast(err.message,true);}});
+  $("#add-account")?.addEventListener("click",()=>{const name=prompt("Name your new trading account (for example, Exness Demo):");if(name===null)return;try{data=createAccount(data,name);scheduleCloudSync();dashboardRange="all";dashboardFrom="";dashboardTo="";dashboardInstrument="";dashboardStrategy="";analyticsFrom="";analyticsTo="";view="dashboard";render();toast("New account created. It has a separate journal, balance, plans and analytics.");}catch(err){toast(err.message,true);}});
   root.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.id==="calculate"){runCalc();return;}if(b.id==="send-planner"){const g=id=>$("#"+id)?.value;openPlan({symbol:g("calc-symbol")||"XAUUSD",direction:g("calc-direction"),entry:g("calc-entry"),stop:g("calc-stop"),target:g("calc-target"),lots:g("calc-lots")||""});return;}if(b.dataset.mode){calcMode=b.dataset.mode;render();}if(b.dataset.direction){$("#calc-direction").value=b.dataset.direction;$$('.direction-btn').forEach(x=>x.classList.toggle('active',x===b));runCalc();}if(b.dataset.action){const {action,id}=b.dataset;if(action==="add-trade")openTrade();if(action==="edit-trade")openTrade(data.trades.find(t=>t.id===id));if(action==="duplicate-trade"){const t=data.trades.find(t=>t.id===id);if(t)openTrade({...t,id:"",status:"Planned",pnl:"",exitDate:""});}if(action==="view-image")getImage(id).then(x=>{if(!x){toast("Screenshot was not found in local storage.",true);return;}const im=$("#trade-image-preview");im.src=URL.createObjectURL(x.blob);$("#image-dialog").showModal();}).catch(err=>toast(err.message,true));if(action==="delete-trade"&&confirm("Delete this trade permanently?")){data.trades=data.trades.filter(t=>t.id!==id);deleteImage(id).catch(()=>{});persist();toast("Trade deleted.");}if(action==="new-plan")openPlan();if(action==="edit-plan")openPlan(data.plans.find(p=>p.id===id));if(action==="duplicate-plan"){const p=data.plans.find(p=>p.id===id);if(p)openPlan({...p,id:"",date:new Date().toISOString().slice(0,10)});}if(action==="delete-plan"&&confirm("Delete this plan?")){data.plans=data.plans.filter(p=>p.id!==id);persist();}if(action==="plan-journal"){const p=data.plans.find(p=>p.id===id);if(p)openTrade({symbol:p.symbol,direction:p.direction,status:"Open",entry:p.entry,stop:p.stop,target:p.target,lots:p.lots,balance:p.balance,riskPct:p.riskPct,strategy:p.strategy,marketConditions:p.conditions,invalidates:p.invalidates,entryDate:new Date().toISOString().slice(0,16),reasonEntry:p.reason,notes:p.notes});}if(action==="edit-profile")editProfile(id);}if(b.dataset.day){selectedDay=b.dataset.day;render();}};
   root.addEventListener("input",e=>{if(e.target.matches("#calc-balance,#calc-risk,#calc-entry,#calc-stop,#calc-target,#calc-lots,#calc-symbol"))runCalc();if(e.target.matches("#trade-search,#filter-status,#filter-direction,#filter-strategy")){const table=$("#journal-table");if(table)table.innerHTML=tradeTable(filteredTrades());}});
 }
@@ -176,6 +221,7 @@ async function enterWorkspace(user){
     claimLegacy=legacyIds.every(id=>ownedIds.has(id));
   }
   setStorageUser(user.id,{claimLegacy});
+  cloudSyncUserId=user.id;
   data=loadData();
   dashboardRange=data.settings.dashboardRange||"all";
   document.body.classList.remove("auth-locked");
@@ -184,7 +230,7 @@ async function enterWorkspace(user){
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
-  try{await signOutUser();data=null;showAuth("You have signed out.");}
+  try{await signOutUser();cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);data=null;showAuth("You have signed out.");}
   catch(err){toast(err?.message||"Could not sign out.",true);}
 }
 async function start(){
