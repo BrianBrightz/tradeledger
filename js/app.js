@@ -13,7 +13,7 @@ import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth
 import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
-let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncChain=Promise.resolve();
+let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve();
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const root=$("#view"), notice=$("#notice");
 const profile=symbol=>data.profiles.find(p=>p.symbol.toUpperCase()===String(symbol).toUpperCase());
@@ -24,16 +24,17 @@ function saveData(value){
 function scheduleCloudSync(){
   if(!cloudSyncUserId||!data)return;
   cloudSyncPending=true;
+  cloudSyncRevision++;
   clearTimeout(cloudSyncTimer);
   cloudSyncTimer=setTimeout(()=>{
     if(!navigator.onLine){toast("Saved on this device. Cloud sync is waiting for an internet connection.");return;}
-    const userId=cloudSyncUserId;
-    cloudSyncChain=cloudSyncChain.then(()=>syncAccountsToCloud(userId)).catch(error=>{
+    const userId=cloudSyncUserId, revision=cloudSyncRevision;
+    cloudSyncChain=cloudSyncChain.then(()=>syncAccountsToCloud(userId,revision)).catch(error=>{
       if(cloudSyncUserId===userId)toast("Saved locally, but cloud sync failed: "+(error?.message||"Please try again when online."),true);
     });
   },1200);
 }
-async function syncAccountsToCloud(userId){
+async function syncAccountsToCloud(userId,revision){
   if(!cloudSyncPending||!data||cloudSyncUserId!==userId)return;
   const snapshot=getAccountStoreSnapshot(data);
   const user=await getCurrentUser();
@@ -53,7 +54,7 @@ async function syncAccountsToCloud(userId){
       if(error)throw error;
     }
   }
-  if(cloudSyncUserId===userId){
+  if(cloudSyncUserId===userId&&cloudSyncRevision===revision){
     cloudSyncPending=false;
     toast("Cloud sync complete. Your latest account changes are backed up.");
   }
