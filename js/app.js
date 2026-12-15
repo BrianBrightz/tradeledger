@@ -1,4 +1,4 @@
-import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds,hasStorageData,restoreAccountStoreFromCloud,restoreMissingAccountsFromCloud,replaceAccountFromCloud,getCloudSyncBaseline,setCloudSyncBaseline,removeAccount} from "./storage.js";
+import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds,hasStorageData,restoreAccountStoreFromCloud,restoreMissingAccountsFromCloud,replaceAccountFromCloud,getCloudSyncBaseline,setCloudSyncBaseline,removeAccount,setStorageGuest} from "./storage.js";
 import {money,pct,esc,num,sum,closed,download,csvCell,dateOnly} from "./utils.js";
 import {validateTrade,estimate,lotByRisk} from "./calculator.js";
 import {exportImages,importImages,putImage,getImage,deleteImage,clearImages} from "./attachments.js";
@@ -14,7 +14,7 @@ import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
 let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve(), cloudSyncStatus="checking", cloudSyncRetryDelay=5000;
-let activeWorkspaceUserId=null;
+let activeWorkspaceUserId=null,guestMode=false;
 let subscriptionState={loading:true,plan:"free",status:"free",periodEnd:null,cancelAtPeriodEnd:false,error:""};
 async function loadSubscriptionStatus(userId){
   subscriptionState={loading:true,plan:"free",status:"unknown",periodEnd:null,cancelAtPeriodEnd:false,error:""};
@@ -236,6 +236,7 @@ function calendar(){const y=calendarMonth.getFullYear(),m=calendarMonth.getMonth
 function analytics(){const filtered=data.trades.filter(t=>t.status!=="Closed"||((!analyticsFrom||String(t.exitDate||"")>=analyticsFrom)&&(!analyticsTo||String(t.exitDate||"")<=analyticsTo+"T23:59")));const a=analyze(filtered),groups=(items)=>items.map(x=>({label:x.label,value:x.net}));const cumulative=[...a.closed].sort((x,y)=>(x.exitDate||x.entryDate||'').localeCompare(y.exitDate||y.entryDate||'')).reduce((acc,t)=>{acc.push({label:(t.exitDate||t.entryDate||'').slice(5,10),value:(acc.at(-1)?.value||0)+Number(t.pnl)});return acc;},[]);const groupTable=items=>items.length?`<div class="table-wrap"><table><thead><tr><th>GROUP</th><th>TRADES</th><th>NET P&L</th><th>WIN RATE</th></tr></thead><tbody>${items.map(x=>`<tr><td>${esc(x.label)}</td><td>${x.count}</td><td class="${x.net>=0?'positive':'negative'}">${money(x.net,data.settings.currency)}</td><td>${x.winRate.toFixed(1)}%</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No closed trades to analyze yet.</div>';return `<div class="toolbar dash-filters"><label>From<input id="analytics-from" type="date" value="${analyticsFrom}"></label><label>To<input id="analytics-to" type="date" value="${analyticsTo}"></label></div><div class="grid stats">${stat('CLOSED TRADES',a.closed.length,'Realized records')}${stat('WIN RATE',pct(a.winRate),'Winners ÷ closed trades')}${stat('NET REALIZED P&L',money(a.net,data.settings.currency),'Actual P&L entries',a.net>=0?'positive':'negative')}${stat('PROFIT FACTOR',a.profitFactor==null?'Not calculable':a.profitFactor.toFixed(2),'Gross profit ÷ gross loss')}${stat('AVERAGE WIN',a.wins.length?money(a.grossProfit/a.wins.length,data.settings.currency):'—','Per winning trade','positive')}${stat('AVERAGE LOSS',a.losses.length?money(-a.grossLoss/a.losses.length,data.settings.currency):'—','Per losing trade','negative')}${stat('CURRENT STREAK',a.streak===0?'—':`${Math.abs(a.streak)} ${a.streak>0?'wins':'losses'}`,'Chronological closed trades')}${stat('BREAK-EVEN',a.closed.length-a.wins.length-a.losses.length,'No positive or negative result')}</div><div class="grid two-col"><div class="card"><h2>Cumulative realized P&L</h2>${chartBars(cumulative)}</div><div class="card"><h2>P&L by instrument</h2>${chartBars(groups(a.byInstrument))}</div><div class="card"><h2>Performance by strategy</h2>${groupTable(a.byStrategy)}</div><div class="card"><h2>Performance by trading session</h2>${groupTable(a.bySession)}</div><div class="card"><h2>Performance by emotion before trade</h2>${groupTable(a.byEmotion)}</div><div class="card"><h2>Performance by day of week</h2>${groupTable(a.byWeekday)}</div><div class="card"><h2>Rule-following review</h2>${groupTable((()=>{const obj={};a.closed.forEach(t=>{const k=t.followed||'Not assessed';obj[k]??={label:k,count:0,net:0,wins:0};obj[k].count++;obj[k].net+=Number(t.pnl);if(Number(t.pnl)>0)obj[k].wins++;});return Object.values(obj).map(x=>({...x,winRate:x.wins/x.count*100}));})())}</div></div><div class="card" style="margin-top:16px"><h2>How to interpret this review</h2><p class="tiny">These are descriptive patterns in your recorded trades, not proof that an emotion, strategy or session caused an outcome. Profit factor is gross winning P&L divided by the absolute value of gross losing P&L. It is not calculable when gross losses are zero. Open trades are excluded from realized performance.</p></div>`;}
 function subscriptionPanel(){
   const sub=subscriptionState;
+  if(guestMode)return '<div class="card" style="margin-bottom:16px"><div class="section-head"><div><div class="eyebrow">FREE ACCESS</div><h2>Guest mode</h2><p>You are using TradeLedger for free without signing in.</p></div><span class="badge">Free</span></div><p class="tiny">Your journal and screenshots are saved on this device only. Export regular backups if you want to move your records to another device.</p></div>';
   const statusLabel=sub.status==="free"?"Free plan":sub.status==="active"?"Active":sub.status==="trialing"?"Trial":" "+sub.status.replaceAll("_"," ");
   const period=sub.periodEnd?new Date(sub.periodEnd):null;
   const periodText=period&&!Number.isNaN(period.getTime())?period.toLocaleDateString():"Not set";
@@ -450,6 +451,18 @@ $("#trade-form").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,f
 
 let authBusy=false;
 const authRoot=$("#auth-screen");
+function enterGuestWorkspace(){
+  guestMode=true;activeWorkspaceUserId=null;cloudSyncUserId=null;cloudSyncPending=false;
+  clearTimeout(cloudSyncTimer);cloudSyncTimer=null;cloudSyncRetryDelay=5000;
+  subscriptionState={loading:false,plan:"free",status:"free",periodEnd:null,cancelAtPeriodEnd:false,error:""};
+  setStorageGuest();data=loadData();dashboardRange=data.settings.dashboardRange||"all";
+  document.body.classList.remove("auth-locked");
+  $("#sign-out")?.setAttribute("hidden","");
+  updateCloudStatus("offline","GUEST · LOCAL ONLY","Free guest mode. Your data stays in this browser on this device.");
+  render();bind();
+  if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
+}
+
 function showAuth(message="",isError=false){
   document.body.classList.add("auth-locked");
   $("#sign-out")?.setAttribute("hidden","");
@@ -466,6 +479,7 @@ function showAuth(message="",isError=false){
 }
 async function enterWorkspace(user){
   if(!user?.id)throw new Error("Your signed-in user could not be verified. Please sign in again.");
+  guestMode=false;
   const legacyIds=getLegacyAccountIds();
   let claimLegacy=false;
   if(legacyIds.length){
@@ -517,19 +531,28 @@ async function enterWorkspace(user){
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
-  try{await signOutUser();activeWorkspaceUserId=null;cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);cloudSyncRetryDelay=5000;updateCloudStatus("checking","SIGNED OUT","Sign in to connect to your private cloud.");data=null;showAuth("You have signed out.");}
+  try{await signOutUser();enterGuestWorkspace();toast("Signed out. You are now using free guest mode on this device.");}
   catch(err){toast(err?.message||"Could not sign out.",true);}
 }
 async function start(){
   try{
     const user=await getCurrentUser();
     if(user){await enterWorkspace(user);}
-    else showAuth();
-  }catch(err){showAuth("Could not check your login session: "+(err?.message||"Please refresh and try again."),true);}
+    else enterGuestWorkspace();
+  }catch(err){
+    console.warn("Could not restore a cloud session; opening guest mode instead.",err);
+    try{enterGuestWorkspace();toast("Guest mode is ready. Cloud sign-in could not be checked, so your data will stay on this device.",true);}
+    catch(guestError){showAuth("TradeLedger could not open: "+(guestError?.message||"Please refresh and try again."),true);}
+  }
 }
 
 watchAuthState(user=>{
-  if(activeWorkspaceUserId&&(!user||user.id!==activeWorkspaceUserId)){
+  if(activeWorkspaceUserId&&!user){
+    enterGuestWorkspace();
+    toast("You were signed out in another tab. TradeLedger is now in guest mode.");
+    return;
+  }
+  if(activeWorkspaceUserId&&user.id!==activeWorkspaceUserId){
     activeWorkspaceUserId=null;
     cloudSyncUserId=null;
     cloudSyncPending=false;
