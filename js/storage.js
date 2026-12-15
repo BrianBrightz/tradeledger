@@ -61,3 +61,29 @@ export function createAccount(data,name){
 }
 export function resetData(){localStorage.removeItem(KEY);}
 export function freshId(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);}
+
+/**
+ * Return a safe snapshot of every locally stored trading account.
+ * The active account is saved first so the snapshot includes its latest in-memory data.
+ * This function never deletes or uploads local records.
+ */
+export function getAccountStoreSnapshot(data){
+  saveData(data);
+  const raw=localStorage.getItem(KEY);
+  if(!raw)throw new Error("No local TradeLedger data is available to prepare for sync.");
+  const parsed=JSON.parse(raw);
+  if(!Array.isArray(parsed.accounts))throw new Error("Local account storage is not in the expected format. Your data has not been changed.");
+  return {
+    schemaVersion:4,
+    activeAccountId:parsed.activeAccountId||null,
+    accounts:parsed.accounts.map(account=>{
+      if(!account||!account.id||!account.name||!account.data)throw new Error("A local account record is incomplete. Your data has not been changed.");
+      return {
+        id:String(account.id),
+        name:String(account.name),
+        createdAt:account.createdAt||new Date().toISOString(),
+        data:normalize(account.data)
+      };
+    })
+  };
+}
