@@ -9,7 +9,7 @@ import {validateTradeRecord} from "./journal.js";
 import {newPlan} from "./planner.js";
 import {validateProfile} from "./settings.js";
 import {TRADE_COLUMNS,csvEncode,parseCSV} from "./import-export.js";
-import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser,watchAuthState} from "./auth.js";
+import {getCurrentUser,signInWithEmail,signOutUser,watchAuthState} from "./auth.js";
 import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
@@ -448,28 +448,19 @@ $("#close-image").onclick=()=>{$("#image-dialog").close();const im=$("#trade-ima
 $("#close-trade").onclick=()=>$("#trade-dialog").close();$("#cancel-trade").onclick=()=>$("#trade-dialog").close();
 $("#trade-form").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),t=Object.fromEntries(fd.entries()),file=fd.get('screenshot');const recordError=validateTradeRecord(t);if(recordError){toast(recordError,true);return;}if(t.status==="Closed"&&(t.pnl===""||!Number.isFinite(Number(t.pnl)))){if(!confirm("No actual realized P&L is entered. Save closed trade without a realized result?"))return;}const existing= t.id && data.trades.find(x=>x.id===t.id);t.id=t.id||freshId();if(existing?.screenshotId)t.screenshotId=existing.screenshotId;if(t.removeScreenshot){if(existing?.screenshotId)try{markScreenshotForCloudDeletion(cloudSyncUserId,existing.screenshotId);}catch(err){toast(err.message,true);return;}await deleteImage(existing?.screenshotId||t.id);t.screenshotId="";}if(file instanceof File&&file.size){try{t.screenshotId=t.id;await putImage(t.id,file);}catch(err){toast(err.message,true);return;}}else if(!existing?.screenshotId)t.screenshotId='';delete t.screenshot;delete t.removeScreenshot;["entry","stop","target","exit","lots","balance","riskPct","pnl","costs"].forEach(k=>{if(t[k]!=="")t[k]=Number(t[k]);});if(t.id&&data.trades.some(x=>x.id===t.id))data.trades=data.trades.map(x=>x.id===t.id?t:x);else data.trades.push(t);try{saveData(data);}catch(err){toast(err.message,true);return;}$("#trade-dialog").close();render();toast("Trade saved.");};
 
-let authMode="signin", authBusy=false;
+let authBusy=false;
 const authRoot=$("#auth-screen");
 function showAuth(message="",isError=false){
   document.body.classList.add("auth-locked");
   $("#sign-out")?.setAttribute("hidden","");
-  authRoot.innerHTML=`<main class="auth-card"><div class="auth-brand"><span class="brand-mark">T</span><div><strong>TradeLedger</strong><small>TRADING WORKSPACE</small></div></div><div class="eyebrow">YOUR PRIVATE TRADING WORKSPACE</div><h1>${authMode==="signup"?"Create your account":"Welcome back"}</h1><p class="auth-intro">${authMode==="signup"?"Register to create your private TradeLedger login.":"Sign in to continue to your TradeLedger workspace."}</p><form id="auth-form"><label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label><label>Password<input name="password" type="password" autocomplete="${authMode==="signup"?"new-password":"current-password"}" minlength="8" placeholder="At least 8 characters" required></label><button class="btn primary auth-submit" type="submit">${authMode==="signup"?"Create account":"Sign in"}</button></form><p class="auth-switch">${authMode==="signup"?'Already registered? <button type="button" data-auth-mode="signin">Sign in</button>':'New to TradeLedger? <button type="button" data-auth-mode="signup">Create an account</button>'}</p><p class="auth-message ${isError?"error":""}" role="status"></p><p class="tiny">Your existing browser data remains on this device. This login step does not upload or migrate it.</p></main>`;
+  authRoot.innerHTML=`<main class="auth-card"><div class="auth-brand"><span class="brand-mark">T</span><div><strong>TradeLedger</strong><small>TRADING WORKSPACE</small></div></div><div class="eyebrow">YOUR PRIVATE TRADING WORKSPACE</div><h1>Welcome back</h1><p class="auth-intro">Sign in to continue to your TradeLedger workspace.</p><form id="auth-form"><label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label><label>Password<input name="password" type="password" autocomplete="current-password" minlength="8" placeholder="Your password" required></label><button class="btn primary auth-submit" type="submit">Sign in</button></form><p class="auth-message ${isError?"error":""}" role="status"></p><p class="tiny">New registrations are temporarily paused. Existing accounts can still sign in. Your trading records are not affected.</p></main>`;
   const messageNode=authRoot.querySelector(".auth-message");if(messageNode)messageNode.textContent=message;
-  authRoot.querySelector("[data-auth-mode]")?.addEventListener("click",e=>{authMode=e.currentTarget.dataset.authMode;showAuth();});
   $("#auth-form").addEventListener("submit",async e=>{
     e.preventDefault();if(authBusy)return;authBusy=true;
     const form=e.currentTarget,button=form.querySelector("button[type=submit]"),email=form.elements.email.value.trim(),password=form.elements.password.value;
-    button.disabled=true;button.textContent=authMode==="signup"?"Creating account…":"Signing in…";
-    try{
-      if(authMode==="signup"){
-        const result=await signUpWithEmail(email,password);
-        if(result.session){await enterWorkspace(result.user);}
-        else{showAuth("Registration submitted. Check your inbox for the confirmation email, then return here and sign in.");}
-      }else{
-        const result=await signInWithEmail(email,password);
-        await enterWorkspace(result.user);
-      }
-    }catch(err){showAuth(err?.message||"Authentication failed. Please try again.",true);}
+    button.disabled=true;button.textContent="Signing in…";
+    try{const result=await signInWithEmail(email,password);await enterWorkspace(result.user);}
+    catch(err){showAuth(err?.message||"Sign-in failed. Please try again.",true);}
     finally{authBusy=false;}
   });
 }
