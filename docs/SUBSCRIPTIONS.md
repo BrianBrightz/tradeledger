@@ -42,6 +42,33 @@ Security:
 7. Never trust browser storage, user-editable metadata, or a client-supplied `plan_code` to grant paid access.
 8. Before launch, add provider-specific signature verification, transaction verification, cancellation/refund handling, retry handling, audit tests, and an operational recovery procedure.
 
-## Deliberately undecided
+## Agreed initial plan design
 
-The Free/Pro feature limits, prices, billing interval, trial policy, and payment provider remain undecided. The schema does not assume any price or activate any restrictions.
+The product owner approved this initial Free/Pro feature matrix on 15 December 2026:
+
+| Capability | Free | Pro |
+|---|---:|---:|
+| Trading accounts | Up to 2 | Unlimited |
+| Trade journal entries | Unlimited | Unlimited |
+| Gold risk calculator | Yes | Yes |
+| Trade planner | Yes | Yes |
+| Trading calendar | Yes | Yes |
+| Basic analytics | Yes | Yes |
+| Cloud sync | Yes | Yes |
+| JSON backup | Yes | Yes |
+| Advanced analytics and reports | No | Yes |
+| CSV import/export | No | Yes |
+| Advanced performance filters | No | Yes |
+
+### Rollout and data-protection rules
+
+- This is the approved target plan design, not an active feature gate.
+- The current app continues to work as it does today. No feature has been disabled and no account has been removed or capped by this documentation change.
+- Existing users' current accounts and trading records must be preserved. When account limits are eventually enforced, existing accounts above the Free limit must remain accessible; do not delete or hide them. The user must be given a clear migration/upgrade path before any restriction on creating additional accounts.
+- Unlimited trade history applies to both plans.
+- The current analytics page and CSV tools remain available until a later, explicitly announced rollout. Pro-only advanced reports/filters should be implemented as additional capabilities, rather than silently removing existing data or unexpectedly breaking established workflows.
+- The Free plan is the default when a user has no subscription row. Pro entitlements require a trusted backend-confirmed subscription in an eligible status; browser state is never authoritative.
+
+### Still undecided
+
+Prices, billing interval, trial policy, exact scope of the future advanced reports/filters, and final payment provider remain undecided. No checkout or recurring billing is active.
