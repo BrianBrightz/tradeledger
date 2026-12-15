@@ -100,3 +100,7 @@ body.auth-locked .auth-screen{display:grid}
 .auth-card .tiny{line-height:1.6}
 #sign-out[hidden]{display:none}
 @media(max-width:520px){.auth-screen{padding:14px}.auth-card{padding:22px}}
+
+
+/* Persistent cloud and offline sync status */
+.cloud-status{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:30px;padding:8px 11px;color:var(--muted);font:10px "DM Mono",monospace;white-space:nowrap}.cloud-status i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);flex:0 0 auto}.cloud-status[data-state="synced"] i,.cloud-status[data-state="connected"] i{background:var(--green)}.cloud-status[data-state="pending"] i,.cloud-status[data-state="syncing"] i{background:var(--amber)}.cloud-status[data-state="offline"] i,.cloud-status[data-state="error"] i,.cloud-status[data-state="conflict"] i{background:var(--red)}.cloud-status[data-state="synced"]{color:var(--green)}.cloud-status[data-state="pending"],.cloud-status[data-state="syncing"]{color:var(--amber)}.cloud-status[data-state="offline"],.cloud-status[data-state="error"],.cloud-status[data-state="conflict"]{color:var(--red)}@media(max-width:720px){.cloud-status{font-size:9px;padding:7px 8px}.top-actions{gap:5px}}
