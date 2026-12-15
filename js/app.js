@@ -106,7 +106,7 @@ function bindViewControls(){
       if(collisions.length)throw new Error("At least one local account ID already exists in the cloud. Nothing was uploaded. Contact support before continuing.");
       const names=local.accounts.map(account=>"• "+account.name).join("\n");
       const approved=confirm("Review these "+local.accounts.length+" local account(s) for upload:\n\n"+names+"\n\nThis copies account data into your signed-in private cloud space. It does not delete local data or overwrite cloud records. Saved chart screenshots are not included yet. Continue?");
-      if(!approved){result.textContent="Upload cancelled. No records were uploaded or changed.";return;}
+      if(!approved){result.textContent="Upload cancelled. No records were uploaded or changed.";button.textContent="Review and upload local accounts";return;}
       button.textContent="Uploading…";result.textContent="Uploading your reviewed accounts. Please keep this page open…";
       const now=new Date().toISOString();
       const rows=local.accounts.map(account=>({
