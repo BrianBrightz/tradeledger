@@ -1,4 +1,4 @@
-import {loadData,saveData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot} from "./storage.js";
+import {loadData,saveData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds} from "./storage.js";
 import {money,pct,esc,num,sum,closed,download,csvCell,dateOnly} from "./utils.js";
 import {validateTrade,estimate,lotByRisk} from "./calculator.js";
 import {exportImages,importImages,putImage,getImage,deleteImage,clearImages} from "./attachments.js";
@@ -12,7 +12,7 @@ import {TRADE_COLUMNS,csvEncode,parseCSV} from "./import-export.js";
 import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth.js";
 import {supabase} from "./supabase.js";
 
-let data=loadData(), view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange=data.settings.dashboardRange||"all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
+let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const root=$("#view"), notice=$("#notice");
 const profile=symbol=>data.profiles.find(p=>p.symbol.toUpperCase()===String(symbol).toUpperCase());
@@ -165,14 +165,26 @@ function showAuth(message="",isError=false){
     finally{authBusy=false;}
   });
 }
-async function enterWorkspace(){
+async function enterWorkspace(user){
+  if(!user?.id)throw new Error("Your signed-in user could not be verified. Please sign in again.");
+  const legacyIds=getLegacyAccountIds();
+  let claimLegacy=false;
+  if(legacyIds.length){
+    const {data:ownedRows,error}=await supabase.from("trading_accounts").select("id");
+    if(error)throw error;
+    const ownedIds=new Set((ownedRows||[]).map(row=>String(row.id)));
+    claimLegacy=legacyIds.every(id=>ownedIds.has(id));
+  }
+  setStorageUser(user.id,{claimLegacy});
+  data=loadData();
+  dashboardRange=data.settings.dashboardRange||"all";
   document.body.classList.remove("auth-locked");
   const logout=$("#sign-out");if(logout){logout.removeAttribute("hidden");logout.onclick=handleSignOut;}
   render();bind();
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
-  try{await signOutUser();showAuth("You have signed out.");}
+  try{await signOutUser();data=null;showAuth("You have signed out.");}
   catch(err){toast(err?.message||"Could not sign out.",true);}
 }
 async function start(){
