@@ -72,3 +72,9 @@
   .nav-item { min-width: 62px; }
   .stat-value { font-size: 17px; }
 }
+
+/* Multiple trading accounts */
+.account-picker-label{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--muted)}
+#account-switcher{max-width:190px;min-width:130px;padding:9px 30px 9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font:inherit}
+#add-account{white-space:nowrap}
+@media(max-width:640px){.top-actions{flex-wrap:wrap;gap:7px}.account-picker-label{display:none}#account-switcher{max-width:145px;min-width:110px;font-size:12px}#add-account{font-size:11px;padding:8px}}
