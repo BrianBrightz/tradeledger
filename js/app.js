@@ -198,7 +198,7 @@ function bindViewControls(){
     button.disabled=true;button.textContent="Comparing…";result.textContent="Comparing the contents of your local accounts with your private cloud copies. This check does not change either copy…";
     try{
       const local=getAccountStoreSnapshot(data);
-      const {data:cloudRows,error}=await supabase.from("trading_accounts").select("id,name,account_data,updated_at").order("updated_at",{ascending:false});
+      const {data:cloudRows,error}=await supabase.from("trading_accounts").select("id,name,account_data,updated_at").eq("user_id",(await getCurrentUser()).id).order("updated_at",{ascending:false});
       if(error)throw error;
       const cloudById=new Map((cloudRows||[]).map(row=>[String(row.id),row]));
       const localIds=new Set(local.accounts.map(account=>String(account.id)));
@@ -332,7 +332,7 @@ function bindViewControls(){
       if(!user?.id)throw new Error("Your signed-in user could not be verified. Please sign in again.");
       const local=getAccountStoreSnapshot(data);
       if(!local.accounts.length)throw new Error("There are no local accounts to upload.");
-      const {data:cloudRows,error:readError}=await supabase.from("trading_accounts").select("id,name");
+      const {data:cloudRows,error:readError}=await supabase.from("trading_accounts").select("id,name").eq("user_id",user.id);
       if(readError)throw readError;
       const existingIds=new Set((cloudRows||[]).map(row=>row.id));
       const collisions=local.accounts.filter(account=>existingIds.has(account.id));
