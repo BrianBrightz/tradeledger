@@ -46,8 +46,13 @@ function scheduleCloudSync(){
     });
   },1200);
 }
+const SCREENSHOT_DELETE_SUFFIX=".screenshot-deletions.v1";
+function getPendingScreenshotDeletions(userId){try{const raw=localStorage.getItem(pendingSyncKey(userId)+SCREENSHOT_DELETE_SUFFIX);const ids=raw?JSON.parse(raw):[];if(!Array.isArray(ids))throw new Error("Invalid screenshot deletion queue.");return [...new Set(ids.map(String).filter(Boolean))];}catch(e){throw new Error("Screenshot deletion history could not be read safely. Cloud screenshot cleanup is paused.");}}
+function markScreenshotForCloudDeletion(userId,id){if(!userId||!id)return;const ids=getPendingScreenshotDeletions(userId);if(!ids.includes(String(id)))ids.push(String(id));localStorage.setItem(pendingSyncKey(userId)+SCREENSHOT_DELETE_SUFFIX,JSON.stringify(ids));}
+function clearScreenshotDeletionQueue(userId,remaining){const key=pendingSyncKey(userId)+SCREENSHOT_DELETE_SUFFIX;if(remaining.length)localStorage.setItem(key,JSON.stringify(remaining));else localStorage.removeItem(key);}
 async function syncScreenshotsToCloud(userId,snapshot){
-  const uploaded=new Set();
+  const uploaded=new Set(),activeIds=new Set();
+  for(const account of snapshot.accounts)for(const trade of account.data.trades||[])if(trade.screenshotId)activeIds.add(String(trade.screenshotId));
   for(const account of snapshot.accounts){
     for(const trade of account.data.trades||[]){
       const id=String(trade.screenshotId||"");
@@ -60,6 +65,13 @@ async function syncScreenshotsToCloud(userId,snapshot){
       uploaded.add(id);
     }
   }
+  const queued=getPendingScreenshotDeletions(userId),remaining=[];
+  for(const id of queued){
+    if(activeIds.has(id))continue;
+    const {error}=await supabase.storage.from("trade-screenshots").remove([userId+"/"+id]);
+    if(error){remaining.push(id);throw error;}
+  }
+  clearScreenshotDeletionQueue(userId,remaining);
 }
 async function restoreScreenshotsFromCloud(userId,rows){
   const ids=new Set();
@@ -69,6 +81,8 @@ async function restoreScreenshotsFromCloud(userId,rows){
     }
   }
   for(const id of ids){
+    const localImage=await getImage(id);
+    if(localImage?.blob)continue;
     const {data:blob,error}=await supabase.storage.from("trade-screenshots").download(userId+"/"+id);
     if(error){
       console.warn("A cloud screenshot could not be restored:",id,error.message);
@@ -138,6 +152,9 @@ async function syncAccountsToCloud(userId,revision){
   }
   setCloudSyncBaseline(baseline);
   await syncScreenshotsToCloud(userId,snapshot);
+  const {data:latestCloudRows,error:latestCloudError}=await supabase.from("trading_accounts").select("id,name,account_data").eq("user_id",userId);
+  if(latestCloudError)throw latestCloudError;
+  await restoreScreenshotsFromCloud(userId,latestCloudRows||[]);
   if(cloudSyncUserId===userId&&cloudSyncRevision===revision){
     cloudSyncPending=false;
     cloudSyncRetryDelay=5000;
@@ -147,8 +164,7 @@ async function syncAccountsToCloud(userId,revision){
   }
 }
 window.addEventListener("online",()=>{
-  if(cloudSyncPending&&cloudSyncUserId)scheduleCloudSync();
-  else if(cloudSyncUserId)updateCloudStatus("synced","CLOUD CONNECTED","Internet connection restored. No pending local changes.");
+  if(cloudSyncUserId)scheduleCloudSync();
 });
 window.addEventListener("offline",()=>{
   if(cloudSyncUserId)updateCloudStatus("offline",cloudSyncPending?"OFFLINE · SAVED LOCALLY":"OFFLINE",cloudSyncPending?"Your changes remain on this device and will sync when internet returns.":"Cloud access is unavailable until internet returns.");
@@ -192,7 +208,7 @@ function bind(){
   $("#theme-toggle").onclick=()=>{data.settings.theme=data.settings.theme==="light"?"dark":"light";persist();};
   $("#account-switcher")?.addEventListener("change",e=>{try{data=switchAccount(data,e.target.value);scheduleCloudSync();dashboardRange=data.settings.dashboardRange||"all";render();toast("Account switched. Its journal and analytics are now active.");}catch(err){toast(err.message,true);}});
   $("#add-account")?.addEventListener("click",()=>{const name=prompt("Name your new trading account (for example, Exness Demo):");if(name===null)return;try{data=createAccount(data,name);scheduleCloudSync();dashboardRange="all";dashboardFrom="";dashboardTo="";dashboardInstrument="";dashboardStrategy="";analyticsFrom="";analyticsTo="";view="dashboard";render();toast("New account created. It has a separate journal, balance, plans and analytics.");}catch(err){toast(err.message,true);}});
-  root.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.id==="calculate"){runCalc();return;}if(b.id==="send-planner"){const g=id=>$("#"+id)?.value;openPlan({symbol:g("calc-symbol")||"XAUUSD",direction:g("calc-direction"),entry:g("calc-entry"),stop:g("calc-stop"),target:g("calc-target"),lots:g("calc-lots")||""});return;}if(b.dataset.mode){calcMode=b.dataset.mode;render();}if(b.dataset.direction){$("#calc-direction").value=b.dataset.direction;$$('.direction-btn').forEach(x=>x.classList.toggle('active',x===b));runCalc();}if(b.dataset.action){const {action,id}=b.dataset;if(action==="add-trade")openTrade();if(action==="edit-trade")openTrade(data.trades.find(t=>t.id===id));if(action==="duplicate-trade"){const t=data.trades.find(t=>t.id===id);if(t)openTrade({...t,id:"",status:"Planned",pnl:"",exitDate:""});}if(action==="view-image")getImage(id).then(x=>{if(!x){toast("Screenshot was not found in local storage.",true);return;}const im=$("#trade-image-preview");im.src=URL.createObjectURL(x.blob);$("#image-dialog").showModal();}).catch(err=>toast(err.message,true));if(action==="delete-trade"&&confirm("Delete this trade permanently?")){data.trades=data.trades.filter(t=>t.id!==id);deleteImage(id).catch(()=>{});persist();toast("Trade deleted.");}if(action==="new-plan")openPlan();if(action==="edit-plan")openPlan(data.plans.find(p=>p.id===id));if(action==="duplicate-plan"){const p=data.plans.find(p=>p.id===id);if(p)openPlan({...p,id:"",date:new Date().toISOString().slice(0,10)});}if(action==="delete-plan"&&confirm("Delete this plan?")){data.plans=data.plans.filter(p=>p.id!==id);persist();}if(action==="plan-journal"){const p=data.plans.find(p=>p.id===id);if(p)openTrade({symbol:p.symbol,direction:p.direction,status:"Open",entry:p.entry,stop:p.stop,target:p.target,lots:p.lots,balance:p.balance,riskPct:p.riskPct,strategy:p.strategy,marketConditions:p.conditions,invalidates:p.invalidates,entryDate:new Date().toISOString().slice(0,16),reasonEntry:p.reason,notes:p.notes});}if(action==="edit-profile")editProfile(id);}if(b.dataset.day){selectedDay=b.dataset.day;render();}};
+  root.onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.id==="calculate"){runCalc();return;}if(b.id==="send-planner"){const g=id=>$("#"+id)?.value;openPlan({symbol:g("calc-symbol")||"XAUUSD",direction:g("calc-direction"),entry:g("calc-entry"),stop:g("calc-stop"),target:g("calc-target"),lots:g("calc-lots")||""});return;}if(b.dataset.mode){calcMode=b.dataset.mode;render();}if(b.dataset.direction){$("#calc-direction").value=b.dataset.direction;$$('.direction-btn').forEach(x=>x.classList.toggle('active',x===b));runCalc();}if(b.dataset.action){const {action,id}=b.dataset;if(action==="add-trade")openTrade();if(action==="edit-trade")openTrade(data.trades.find(t=>t.id===id));if(action==="duplicate-trade"){const t=data.trades.find(t=>t.id===id);if(t)openTrade({...t,id:"",status:"Planned",pnl:"",exitDate:""});}if(action==="view-image")getImage(id).then(x=>{if(!x){toast("Screenshot was not found in local storage.",true);return;}const im=$("#trade-image-preview");im.src=URL.createObjectURL(x.blob);$("#image-dialog").showModal();}).catch(err=>toast(err.message,true));if(action==="delete-trade"&&confirm("Delete this trade permanently?")){const trade=data.trades.find(t=>t.id===id);if(trade?.screenshotId)try{markScreenshotForCloudDeletion(cloudSyncUserId,trade.screenshotId);}catch(err){toast(err.message,true);return;}data.trades=data.trades.filter(t=>t.id!==id);deleteImage(trade?.screenshotId||id).catch(()=>{});persist();toast("Trade deleted.");}if(action==="new-plan")openPlan();if(action==="edit-plan")openPlan(data.plans.find(p=>p.id===id));if(action==="duplicate-plan"){const p=data.plans.find(p=>p.id===id);if(p)openPlan({...p,id:"",date:new Date().toISOString().slice(0,10)});}if(action==="delete-plan"&&confirm("Delete this plan?")){data.plans=data.plans.filter(p=>p.id!==id);persist();}if(action==="plan-journal"){const p=data.plans.find(p=>p.id===id);if(p)openTrade({symbol:p.symbol,direction:p.direction,status:"Open",entry:p.entry,stop:p.stop,target:p.target,lots:p.lots,balance:p.balance,riskPct:p.riskPct,strategy:p.strategy,marketConditions:p.conditions,invalidates:p.invalidates,entryDate:new Date().toISOString().slice(0,16),reasonEntry:p.reason,notes:p.notes});}if(action==="edit-profile")editProfile(id);}if(b.dataset.day){selectedDay=b.dataset.day;render();}};
   root.addEventListener("input",e=>{if(e.target.matches("#calc-balance,#calc-risk,#calc-entry,#calc-stop,#calc-target,#calc-lots,#calc-symbol"))runCalc();if(e.target.matches("#trade-search,#filter-status,#filter-direction,#filter-strategy")){const table=$("#journal-table");if(table)table.innerHTML=tradeTable(filteredTrades());}});
 }
 function bindViewControls(){
@@ -385,7 +401,7 @@ function bindViewControls(){
 function editProfile(symbol){const old=symbol?profile(symbol):{};const sym=prompt("Instrument symbol:",old?.symbol||"");if(!sym)return;const name=prompt("Display name:",old?.name||sym)||sym;const category=prompt("Category:",old?.category||"Other")||"Other";const quoteCurrency=prompt("Quote currency (e.g. USD):",old?.quoteCurrency||"USD")||"USD";const contractSize=Number(prompt("Contract size (units per 1 lot):",old?.contractSize||""));const minLot=Number(prompt("Minimum lot:",old?.minLot||"0.01"));const lotStep=Number(prompt("Lot step:",old?.lotStep||"0.01"));const costPerLot=Number(prompt("Estimated variable round-trip costs per 1.00 lot (account currency):",old?.costPerLot||"0"));const fixedCosts=Number(prompt("Estimated fixed costs per trade (account currency):",old?.fixedCosts||"0"));const maxLot=Number(prompt("Maximum lot size (optional; enter 100 if unsure):",old?.maxLot||100));const tickSize=Number(prompt("Tick size (optional; 0 if unknown):",old?.tickSize||0));const tickValue=Number(prompt("Tick value per 1.00 lot (optional; 0 if unknown):",old?.tickValue||0));const notes=prompt("Broker specification notes:",old?.notes||"")||"";if(!/^[A-Z]{3}$/.test(quoteCurrency.toUpperCase())||!(contractSize>0&&minLot>0&&lotStep>0)||costPerLot<0||fixedCosts<0){toast("Profile not saved: contract size, minimum lot and lot step must be positive; costs cannot be negative.",true);return;}const item={symbol:sym.toUpperCase(),name,category,quoteCurrency:quoteCurrency.toUpperCase(),contractSize,minLot,lotStep,maxLot:maxLot>0?maxLot:100,costPerLot,fixedCosts,tickSize:tickSize>0?tickSize:null,tickValue:tickValue>0?tickValue:null,notes};const profileError=validateProfile(item);if(profileError){toast(profileError,true);return;}data.profiles=data.profiles.filter(p=>p.symbol!==item.symbol);data.profiles.push(item);persist();toast("Instrument profile saved.");}
 $("#close-image").onclick=()=>{$("#image-dialog").close();const im=$("#trade-image-preview");if(im.src.startsWith("blob:"))URL.revokeObjectURL(im.src);im.src="";};$("#close-plan").onclick=()=>$("#plan-dialog").close();$("#cancel-plan").onclick=()=>$("#plan-dialog").close();$("#plan-form").onsubmit=e=>{e.preventDefault();const f=e.currentTarget,t=Object.fromEntries(new FormData(f).entries());if(!t.symbol.trim()){toast("Instrument is required.",true);return;}t.id=t.id||freshId();["entry","stop","target","lots","balance","riskPct"].forEach(k=>{if(t[k]!=="")t[k]=Number(t[k]);});t.status="Planned";const exists=data.plans.some(x=>x.id===t.id);data.plans=exists?data.plans.map(x=>x.id===t.id?t:x):[...data.plans,t];try{saveData(data);}catch(err){toast(err.message,true);return;}$("#plan-dialog").close();render();toast("Trade plan saved.");};
 $("#close-trade").onclick=()=>$("#trade-dialog").close();$("#cancel-trade").onclick=()=>$("#trade-dialog").close();
-$("#trade-form").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),t=Object.fromEntries(fd.entries()),file=fd.get('screenshot');const recordError=validateTradeRecord(t);if(recordError){toast(recordError,true);return;}if(t.status==="Closed"&&(t.pnl===""||!Number.isFinite(Number(t.pnl)))){if(!confirm("No actual realized P&L is entered. Save closed trade without a realized result?"))return;}const existing= t.id && data.trades.find(x=>x.id===t.id);t.id=t.id||freshId();if(existing?.screenshotId)t.screenshotId=existing.screenshotId;if(t.removeScreenshot){await deleteImage(existing?.screenshotId||t.id);t.screenshotId="";}if(file instanceof File&&file.size){try{t.screenshotId=t.id;await putImage(t.id,file);}catch(err){toast(err.message,true);return;}}else if(!existing?.screenshotId)t.screenshotId='';delete t.screenshot;delete t.removeScreenshot;["entry","stop","target","exit","lots","balance","riskPct","pnl","costs"].forEach(k=>{if(t[k]!=="")t[k]=Number(t[k]);});if(t.id&&data.trades.some(x=>x.id===t.id))data.trades=data.trades.map(x=>x.id===t.id?t:x);else data.trades.push(t);try{saveData(data);}catch(err){toast(err.message,true);return;}$("#trade-dialog").close();render();toast("Trade saved.");};
+$("#trade-form").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,fd=new FormData(f),t=Object.fromEntries(fd.entries()),file=fd.get('screenshot');const recordError=validateTradeRecord(t);if(recordError){toast(recordError,true);return;}if(t.status==="Closed"&&(t.pnl===""||!Number.isFinite(Number(t.pnl)))){if(!confirm("No actual realized P&L is entered. Save closed trade without a realized result?"))return;}const existing= t.id && data.trades.find(x=>x.id===t.id);t.id=t.id||freshId();if(existing?.screenshotId)t.screenshotId=existing.screenshotId;if(t.removeScreenshot){if(existing?.screenshotId)try{markScreenshotForCloudDeletion(cloudSyncUserId,existing.screenshotId);}catch(err){toast(err.message,true);return;}await deleteImage(existing?.screenshotId||t.id);t.screenshotId="";}if(file instanceof File&&file.size){try{t.screenshotId=t.id;await putImage(t.id,file);}catch(err){toast(err.message,true);return;}}else if(!existing?.screenshotId)t.screenshotId='';delete t.screenshot;delete t.removeScreenshot;["entry","stop","target","exit","lots","balance","riskPct","pnl","costs"].forEach(k=>{if(t[k]!=="")t[k]=Number(t[k]);});if(t.id&&data.trades.some(x=>x.id===t.id))data.trades=data.trades.map(x=>x.id===t.id?t:x);else data.trades.push(t);try{saveData(data);}catch(err){toast(err.message,true);return;}$("#trade-dialog").close();render();toast("Trade saved.");};
 
 let authMode="signin", authBusy=false;
 const authRoot=$("#auth-screen");
