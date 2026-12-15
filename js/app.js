@@ -9,11 +9,12 @@ import {validateTradeRecord} from "./journal.js";
 import {newPlan} from "./planner.js";
 import {validateProfile} from "./settings.js";
 import {TRADE_COLUMNS,csvEncode,parseCSV} from "./import-export.js";
-import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth.js";
+import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser,watchAuthState} from "./auth.js";
 import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
 let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve(), cloudSyncStatus="checking", cloudSyncRetryDelay=5000;
+let activeWorkspaceUserId=null;
 function pendingSyncKey(userId){return "tradeledger.cloud-sync-pending.v1."+String(userId||"");}
 function markCloudSyncPending(userId){if(userId)try{localStorage.setItem(pendingSyncKey(userId),"1");}catch(e){console.warn("Could not persist the cloud retry marker.",e);}}
 function clearCloudSyncPending(userId){if(userId)try{localStorage.removeItem(pendingSyncKey(userId));}catch(e){console.warn("Could not clear the cloud retry marker.",e);}}
@@ -468,6 +469,7 @@ async function enterWorkspace(user){
   }
   setCloudSyncBaseline(initialBaseline);
   cloudSyncUserId=user.id;
+  activeWorkspaceUserId=user.id;
   cloudSyncPending=localStorage.getItem(pendingSyncKey(user.id))==="1";
   updateCloudStatus(cloudSyncPending?(navigator.onLine?"pending":"offline"):(navigator.onLine?"synced":"offline"),cloudSyncPending?(navigator.onLine?"SYNC PENDING":"OFFLINE · SAVED LOCALLY"):(navigator.onLine?"CLOUD CONNECTED":"OFFLINE"),cloudSyncPending?"A previous save is waiting to be checked and synced.":(navigator.onLine?"Signed in. Cloud access is available.":"Signed in. Changes will be saved locally until internet returns."));
   dashboardRange=data.settings.dashboardRange||"all";
@@ -479,7 +481,7 @@ async function enterWorkspace(user){
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
-  try{await signOutUser();cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);cloudSyncRetryDelay=5000;updateCloudStatus("checking","SIGNED OUT","Sign in to connect to your private cloud.");data=null;showAuth("You have signed out.");}
+  try{await signOutUser();activeWorkspaceUserId=null;cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);cloudSyncRetryDelay=5000;updateCloudStatus("checking","SIGNED OUT","Sign in to connect to your private cloud.");data=null;showAuth("You have signed out.");}
   catch(err){toast(err?.message||"Could not sign out.",true);}
 }
 async function start(){
@@ -489,5 +491,18 @@ async function start(){
     else showAuth();
   }catch(err){showAuth("Could not check your login session: "+(err?.message||"Please refresh and try again."),true);}
 }
+
+watchAuthState(user=>{
+  if(activeWorkspaceUserId&&(!user||user.id!==activeWorkspaceUserId)){
+    activeWorkspaceUserId=null;
+    cloudSyncUserId=null;
+    cloudSyncPending=false;
+    clearTimeout(cloudSyncTimer);
+    cloudSyncRetryDelay=5000;
+    data=null;
+    updateCloudStatus("checking","SESSION CHANGED","Reload or sign in again to open the current account safely.");
+    showAuth(user?"Your signed-in account changed in another tab. Refresh this page to continue safely.":"You were signed out in another tab. Sign in again to continue.");
+  }
+});
 
 start();
