@@ -171,3 +171,8 @@ node --test
 ```
 
 Node.js is not required to run the actual application.
+
+
+## 10. Subscription foundation
+
+The repository includes a secure, provider-neutral subscription database foundation. It is not active until its SQL migration is applied in Supabase. No payment provider, checkout, subscription price, or paid feature restriction is currently enabled. See [Subscription foundation](docs/SUBSCRIPTIONS.md) before applying the migration.
