@@ -1,23 +1,63 @@
 const KEY = "tradeledger.data.v1";
 const defaults = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   settings: {theme:"dark", currency:"USD", riskLimit:1, dashboardRange:"all", startingBalance:null, balanceStartDate:""},
   profiles: [{symbol:"XAUUSD",name:"Gold / US Dollar",category:"Gold / Metals",quoteCurrency:"USD",contractSize:100,minLot:0.01,lotStep:0.01,maxLot:100,tickSize:0.01,tickValue:1,costPerLot:0,fixedCosts:0,notes:"Illustrative default only. Confirm your broker's contract specification."}],
   plans: [], trades: []
 };
+const clone = value => structuredClone(value);
+const normalize = value => { const clean={...value}; delete clean._accounts; delete clean._activeAccountId; return {...clone(defaults),...clean,schemaVersion:4,settings:{...defaults.settings,...value?.settings},profiles:Array.isArray(value?.profiles)?value.profiles:clone(defaults.profiles),plans:Array.isArray(value?.plans)?value.plans:[],trades:Array.isArray(value?.trades)?value.trades.map(t=>({...t,tags:t.tags||"",reviewNotes:t.reviewNotes||""})):[]}; };
+function accountRecord(name, value=defaults, id=freshId()) { return {id,name,createdAt:new Date().toISOString(),data:normalize(value)}; }
+function unpack(store) {
+  const accounts=Array.isArray(store.accounts)&&store.accounts.length?store.accounts:[accountRecord("Instant Account",store)];
+  const active=accounts.find(a=>a.id===store.activeAccountId)||accounts[0];
+  return {...normalize(active.data),_accounts:accounts.map(({id,name,createdAt})=>({id,name,createdAt})),_activeAccountId:active.id};
+}
 export function loadData(){
   const raw=localStorage.getItem(KEY);
-  if(!raw)return structuredClone(defaults);
+  if(!raw)return unpack({accounts:[accountRecord("Instant Account")],activeAccountId:null});
   try {
     const parsed=JSON.parse(raw);
-    if(!parsed||typeof parsed!=="object"||!Array.isArray(parsed.trades))throw new Error("Saved TradeLedger data is not valid JSON or is missing its trade list. Your original browser data has been left untouched.");
-    const migrated={...structuredClone(defaults),...parsed, schemaVersion:3, settings:{...defaults.settings,...parsed.settings}, profiles:Array.isArray(parsed.profiles)?parsed.profiles:structuredClone(defaults.profiles), plans:Array.isArray(parsed.plans)?parsed.plans:[], trades:parsed.trades.map(t=>({...t,tags:t.tags||"",reviewNotes:t.reviewNotes||""}))};
-    return migrated;
+    if(!parsed||typeof parsed!=="object")throw new Error("Saved TradeLedger data is not valid JSON. Your original browser data has been left untouched.");
+    if(Array.isArray(parsed.accounts))return unpack(parsed);
+    if(!Array.isArray(parsed.trades))throw new Error("Saved TradeLedger data is missing its trade list. Your original browser data has been left untouched.");
+    return unpack({accounts:[accountRecord("Instant Account",parsed)],activeAccountId:null});
   }catch(e){console.error(e);throw e;}
 }
 export function saveData(data){
-  try { localStorage.setItem(KEY,JSON.stringify({...data,schemaVersion:3})); return true; }
-  catch(e){ throw new Error("Could not save data. Browser storage may be full or disabled. Export a backup before continuing."); }
+  try {
+    const existingRaw=localStorage.getItem(KEY);
+    let storedAccounts=[];
+    if(existingRaw){const parsed=JSON.parse(existingRaw);if(Array.isArray(parsed.accounts))storedAccounts=parsed.accounts;}
+    const id=data._activeAccountId||storedAccounts[0]?.id||freshId();
+    const metadata=(data._accounts||[]).find(a=>a.id===id);
+    const existing=storedAccounts.find(a=>a.id===id);
+    const current={id,name:metadata?.name||existing?.name||"Instant Account",createdAt:metadata?.createdAt||existing?.createdAt||new Date().toISOString(),data:normalize(data)};
+    if(storedAccounts.some(a=>a.id===id))storedAccounts=storedAccounts.map(a=>a.id===id?current:a);
+    else storedAccounts.push(current);
+    localStorage.setItem(KEY,JSON.stringify({schemaVersion:4,activeAccountId:id,accounts:storedAccounts}));
+    return true;
+  } catch(e){throw new Error("Could not save data. Browser storage may be full or disabled. Export a backup before continuing.");}
+}
+export function listAccounts(data){return (data._accounts||[]).map(a=>({...a}));}
+export function switchAccount(data,id){
+  saveData(data);
+  const raw=JSON.parse(localStorage.getItem(KEY));
+  const selected=raw.accounts.find(a=>a.id===id);
+  if(!selected)throw new Error("That account could not be found.");
+  raw.activeAccountId=id;localStorage.setItem(KEY,JSON.stringify(raw));
+  return unpack(raw);
+}
+export function createAccount(data,name){
+  const clean=String(name||"").trim();
+  if(!clean)throw new Error("Enter an account name.");
+  if((data._accounts||[]).some(a=>a.name.toLowerCase()===clean.toLowerCase()))throw new Error("An account with that name already exists.");
+  saveData(data);
+  const raw=JSON.parse(localStorage.getItem(KEY));
+  const fresh=accountRecord(clean);
+  raw.accounts.push(fresh);raw.activeAccountId=fresh.id;
+  localStorage.setItem(KEY,JSON.stringify(raw));
+  return unpack(raw);
 }
 export function resetData(){localStorage.removeItem(KEY);}
 export function freshId(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);}
