@@ -1,6 +1,6 @@
-# TradeLedger — Complete Local Trading Journal (v2.0)
+# TradeLedger — Cloud-Synced Trading Journal
 
-TradeLedger is a local-first trading journal and risk-estimation web app built with HTML5, CSS3 and vanilla JavaScript. It is designed to be beginner-friendly, responsive, and ready to be hosted as a Telegram Mini App static frontend. It requires no Node.js runtime, PHP, paid API, database, login, or build process to run.
+TradeLedger is an offline-first trading journal and risk-estimation web app built with HTML5, CSS3 and vanilla JavaScript. It can run as a Telegram Mini App or in a normal browser. Signed-in users can synchronize account records and linked trade screenshots with a private Supabase cloud project; local browser storage remains the immediate working copy. The static frontend is hosted separately from the authentication and data services.
 
 ## 1. Run it on Windows
 
@@ -87,14 +87,17 @@ For the default illustrative XAUUSD profile, 1.00 lot represents 100 troy ounces
 
 The current risk engine does not automatically convert quote currency into account currency, fetch live prices, or calculate all Forex/crypto/CFD contract types from tick-value specifications. If the configured simple contract-size model is not appropriate for an instrument, do not use the result. Costs are included only when you enter them. Stop execution may differ due to slippage, gaps and market conditions. Estimates are not guarantees, financial advice, trade signals or trade execution.
 
-## 4. Privacy and data storage
+## 4. Privacy, authentication and data storage
 
-- Journal metadata and preferences are stored in `localStorage` in the current browser profile.
-- Chart images are stored in IndexedDB in the current browser profile.
-- The app does not send journal data to a server or include analytics tracking or advertising.
-- Clearing browser data can permanently remove records and screenshots. Export backups regularly.
-- Local browser data does not synchronize between computers, browsers or Telegram sessions.
-- A backup file may contain private trade details and chart images; store it securely.
+- TradeLedger uses Supabase Authentication for email-based sign-in.
+- Each signed-in user has a separate local browser data scope. Journal metadata and preferences are saved locally first, then synchronized to that user's private Supabase account records when online.
+- Linked trade screenshots are stored locally in IndexedDB and synchronized to a private Supabase Storage bucket. Storage access is restricted by user-specific folder policies.
+- Supabase Row Level Security policies restrict account rows to their owning authenticated user. The browser uses only the public/publishable Supabase key; privileged secret keys must never be placed in this repository or frontend code.
+- Offline changes remain on the device and are queued for retry when connectivity returns. Review any sync conflict before choosing which version to keep.
+- Cloud recovery is designed to restore data when a user's local workspace is empty; keep independent JSON backups as an additional recovery option.
+- Clearing browser data can remove the local copy. Export backups regularly and store them securely.
+- A backup file may contain private trade details and chart images; protect it accordingly.
+- The current synchronization implementation is not a substitute for a production security review, tested disaster-recovery plan, or formal service-level guarantee. Do not describe the app as broker-connected, real-time market-data connected, or trade-executing.
 
 ## 5. Free GitHub Pages deployment
 
@@ -119,7 +122,7 @@ For a dedicated step-by-step deployment checklist, see [TELEGRAM-SETUP.md](TELEG
 4. In BotFather, use `/mybots`, select the bot, then find **Bot Settings → Configure Mini App** (menu wording may change) and set the HTTPS URL. If available, configure the Main Mini App URL.
 5. Launch the app from Telegram and test on Telegram Desktop and a phone.
 
-This is a frontend-ready local-only Mini App. It does not authenticate Telegram users, synchronize data, connect to a broker or require a bot backend. Secure cross-device sync would need a separately designed backend and authentication layer; it is not included in this free static build.
+This is a static Mini App frontend with email authentication and Supabase-backed account synchronization. Telegram launch does not itself authenticate a TradeLedger account; users sign in through the app. The app does not connect to a broker, fetch live market prices, or execute trades. Payment processing and subscription entitlements are not yet integrated.
 
 ## 7. Folder structure
 
