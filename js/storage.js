@@ -33,6 +33,34 @@ export function setStorageUser(userId,{claimLegacy=false}={}){
   }
   KEY=scopedKey;
 }
+export function hasStorageData(){
+  return localStorage.getItem(KEY)!==null;
+}
+/**
+ * Restore cloud account rows only into an empty user-scoped local store.
+ * Existing local records are never overwritten by this recovery path.
+ */
+export function restoreAccountStoreFromCloud(rows){
+  if(localStorage.getItem(KEY)!==null)return false;
+  if(!Array.isArray(rows)||!rows.length)return false;
+  const accounts=rows.map(row=>{
+    if(!row?.id||!row?.name||!row?.account_data||typeof row.account_data!=="object"||Array.isArray(row.account_data)){
+      throw new Error("A cloud account record is incomplete. Your local data has not been changed.");
+    }
+    return {
+      id:String(row.id),
+      name:String(row.name),
+      createdAt:row.created_at||new Date().toISOString(),
+      data:normalize(row.account_data)
+    };
+  });
+  localStorage.setItem(KEY,JSON.stringify({
+    schemaVersion:4,
+    activeAccountId:accounts[0].id,
+    accounts
+  }));
+  return true;
+}
 const defaults = {
   schemaVersion: 4,
   settings: {theme:"dark", currency:"USD", riskLimit:1, dashboardRange:"all", startingBalance:null, balanceStartDate:""},
