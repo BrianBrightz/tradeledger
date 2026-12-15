@@ -13,7 +13,10 @@ import {getCurrentUser,signUpWithEmail,signInWithEmail,signOutUser} from "./auth
 import {supabase} from "./supabase.js";
 
 let data=null, view="dashboard", calcMode="lots", calendarMonth=new Date(), selectedDay="", dashboardRange="all", dashboardFrom="", dashboardTo="", dashboardInstrument="", dashboardStrategy="", analyticsFrom="", analyticsTo="";
-let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve(), cloudSyncStatus="checking";
+let cloudSyncUserId=null, cloudSyncTimer=null, cloudSyncPending=false, cloudSyncRevision=0, cloudSyncChain=Promise.resolve(), cloudSyncStatus="checking", cloudSyncRetryDelay=5000;
+function pendingSyncKey(userId){return "tradeledger.cloud-sync-pending.v1."+String(userId||"");}
+function markCloudSyncPending(userId){if(userId)try{localStorage.setItem(pendingSyncKey(userId),"1");}catch(e){console.warn("Could not persist the cloud retry marker.",e);}}
+function clearCloudSyncPending(userId){if(userId)try{localStorage.removeItem(pendingSyncKey(userId));}catch(e){console.warn("Could not clear the cloud retry marker.",e);}}
 function updateCloudStatus(state,label,detail=""){cloudSyncStatus=state;const el=$("#cloud-status");if(el){el.dataset.state=state;el.querySelector("span").textContent=label;el.title=detail||label;}}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const root=$("#view"), notice=$("#notice");
@@ -30,6 +33,7 @@ function stableJson(value){
 function scheduleCloudSync(){
   if(!cloudSyncUserId||!data)return;
   cloudSyncPending=true;
+  markCloudSyncPending(cloudSyncUserId);
   updateCloudStatus(navigator.onLine?"pending":"offline",navigator.onLine?"SYNC PENDING":"OFFLINE · SAVED LOCALLY",navigator.onLine?"A cloud save is queued.":"Changes are stored on this device and will sync when internet returns.");
   cloudSyncRevision++;
   clearTimeout(cloudSyncTimer);
@@ -38,7 +42,7 @@ function scheduleCloudSync(){
     const userId=cloudSyncUserId, revision=cloudSyncRevision;
     updateCloudStatus("syncing","SYNCING…","TradeLedger is checking and saving your changes to the cloud.");
     cloudSyncChain=cloudSyncChain.then(()=>syncAccountsToCloud(userId,revision)).catch(error=>{
-      if(cloudSyncUserId===userId){const conflict=String(error?.message||"").includes("Sync paused to protect your data");updateCloudStatus(conflict?"conflict":"error",conflict?"REVIEW CONFLICT":"SYNC FAILED",error?.message||"Please try again when online.");toast("Saved locally, but cloud sync failed: "+(error?.message||"Please try again when online."),true);}
+      if(cloudSyncUserId===userId){const conflict=String(error?.message||"").includes("Sync paused to protect your data");if(conflict){cloudSyncPending=false;clearCloudSyncPending(userId);updateCloudStatus("conflict","REVIEW CONFLICT",error?.message||"Review the cloud conflict before syncing again.");}else{cloudSyncPending=true;markCloudSyncPending(userId);updateCloudStatus(navigator.onLine?"error":"offline",navigator.onLine?"SYNC FAILED":"OFFLINE · SAVED LOCALLY",error?.message||"Your changes remain saved on this device.");if(navigator.onLine){const delay=cloudSyncRetryDelay;cloudSyncRetryDelay=Math.min(cloudSyncRetryDelay*2,60000);clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(()=>{if(cloudSyncUserId===userId&&cloudSyncPending&&navigator.onLine)scheduleCloudSync();},delay);}}toast("Saved locally, but cloud sync failed: "+(error?.message||"Please try again when online."),true);}
     });
   },1200);
 }
@@ -136,6 +140,8 @@ async function syncAccountsToCloud(userId,revision){
   await syncScreenshotsToCloud(userId,snapshot);
   if(cloudSyncUserId===userId&&cloudSyncRevision===revision){
     cloudSyncPending=false;
+    cloudSyncRetryDelay=5000;
+    clearCloudSyncPending(userId);
     updateCloudStatus("synced","CLOUD SYNCED","Your latest changes are saved in the cloud.");
     toast("Cloud sync complete. Changes were checked against the last shared version.");
   }
@@ -446,16 +452,18 @@ async function enterWorkspace(user){
   }
   setCloudSyncBaseline(initialBaseline);
   cloudSyncUserId=user.id;
-  updateCloudStatus(navigator.onLine?"synced":"offline",navigator.onLine?"CLOUD CONNECTED":"OFFLINE",navigator.onLine?"Signed in. Cloud access is available.":"Signed in. Changes will be saved locally until internet returns.");
+  cloudSyncPending=localStorage.getItem(pendingSyncKey(user.id))==="1";
+  updateCloudStatus(cloudSyncPending?(navigator.onLine?"pending":"offline"):(navigator.onLine?"synced":"offline"),cloudSyncPending?(navigator.onLine?"SYNC PENDING":"OFFLINE · SAVED LOCALLY"):(navigator.onLine?"CLOUD CONNECTED":"OFFLINE"),cloudSyncPending?"A previous save is waiting to be checked and synced.":(navigator.onLine?"Signed in. Cloud access is available.":"Signed in. Changes will be saved locally until internet returns."));
   dashboardRange=data.settings.dashboardRange||"all";
   document.body.classList.remove("auth-locked");
   const logout=$("#sign-out");if(logout){logout.removeAttribute("hidden");logout.onclick=handleSignOut;}
   render();bind();
+  if(cloudSyncPending&&navigator.onLine)scheduleCloudSync();
   if(restoredFromCloud)toast("Cloud recovery complete. Your trading accounts have been restored to this device.");
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
-  try{await signOutUser();cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);updateCloudStatus("checking","SIGNED OUT","Sign in to connect to your private cloud.");data=null;showAuth("You have signed out.");}
+  try{await signOutUser();cloudSyncUserId=null;cloudSyncPending=false;clearTimeout(cloudSyncTimer);cloudSyncRetryDelay=5000;updateCloudStatus("checking","SIGNED OUT","Sign in to connect to your private cloud.");data=null;showAuth("You have signed out.");}
   catch(err){toast(err?.message||"Could not sign out.",true);}
 }
 async function start(){
