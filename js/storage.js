@@ -1,4 +1,38 @@
-const KEY = "tradeledger.data.v1";
+const LEGACY_KEY = "tradeledger.data.v1";
+const OWNER_KEY = "tradeledger.local-owner.v1";
+let KEY = LEGACY_KEY;
+
+export function getLegacyAccountIds(){
+  const raw=localStorage.getItem(LEGACY_KEY);
+  if(!raw)return [];
+  try{
+    const parsed=JSON.parse(raw);
+    if(Array.isArray(parsed.accounts))return parsed.accounts.map(a=>a?.id).filter(Boolean).map(String);
+    return [];
+  }catch(e){throw new Error("Existing local account data could not be safely checked. Your data has not been changed.");}
+}
+
+/**
+ * Select a user-specific local store. Legacy local data is copied only when
+ * the signed-in user's cloud account IDs verify ownership. The legacy copy
+ * is retained as a recovery source and is never deleted here.
+ */
+export function setStorageUser(userId,{claimLegacy=false}={}){
+  const id=String(userId||"").trim();
+  if(!id)throw new Error("A valid signed-in user is required before opening local trading data.");
+  const scopedKey=LEGACY_KEY+".user."+id;
+  if(!localStorage.getItem(scopedKey)&&claimLegacy){
+    const owner=localStorage.getItem(OWNER_KEY);
+    if(!owner||owner===id){
+      const legacy=localStorage.getItem(LEGACY_KEY);
+      if(legacy){
+        localStorage.setItem(scopedKey,legacy);
+        localStorage.setItem(OWNER_KEY,id);
+      }
+    }
+  }
+  KEY=scopedKey;
+}
 const defaults = {
   schemaVersion: 4,
   settings: {theme:"dark", currency:"USD", riskLimit:1, dashboardRange:"all", startingBalance:null, balanceStartDate:""},
