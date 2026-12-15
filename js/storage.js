@@ -36,6 +36,17 @@ export function setStorageUser(userId,{claimLegacy=false}={}){
 export function hasStorageData(){
   return localStorage.getItem(KEY)!==null;
 }
+const SYNC_BASELINE_SUFFIX=".sync-baseline.v1";
+export function getCloudSyncBaseline(){
+  try{
+    const raw=localStorage.getItem(KEY+SYNC_BASELINE_SUFFIX);
+    return raw?JSON.parse(raw):{};
+  }catch(e){throw new Error("Cloud sync history could not be read safely. Automatic sync has been paused.");}
+}
+export function setCloudSyncBaseline(value){
+  if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid cloud sync baseline.");
+  localStorage.setItem(KEY+SYNC_BASELINE_SUFFIX,JSON.stringify(value));
+}
 /**
  * Add cloud accounts that are missing locally. Existing local accounts and the
  * active account are preserved exactly; no cloud rows are modified.
