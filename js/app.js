@@ -1,4 +1,4 @@
-import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds,hasStorageData,restoreAccountStoreFromCloud,restoreMissingAccountsFromCloud} from "./storage.js";
+import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds,hasStorageData,restoreAccountStoreFromCloud,restoreMissingAccountsFromCloud,getCloudSyncBaseline,setCloudSyncBaseline} from "./storage.js";
 import {money,pct,esc,num,sum,closed,download,csvCell,dateOnly} from "./utils.js";
 import {validateTrade,estimate,lotByRisk} from "./calculator.js";
 import {exportImages,importImages,putImage,getImage,deleteImage,clearImages} from "./attachments.js";
@@ -75,25 +75,65 @@ async function syncAccountsToCloud(userId,revision){
   const snapshot=getAccountStoreSnapshot(data);
   const user=await getCurrentUser();
   if(!user?.id||user.id!==userId)throw new Error("Your login changed before sync. No cloud records were changed.");
-  const {data:existingRows,error:readError}=await supabase.from("trading_accounts").select("id").eq("user_id",userId);
+  const {data:cloudRows,error:readError}=await supabase.from("trading_accounts")
+    .select("id,name,account_data,updated_at").eq("user_id",userId);
   if(readError)throw readError;
-  const existingIds=new Set((existingRows||[]).map(row=>String(row.id)));
-  const now=new Date().toISOString();
+  const cloudById=new Map((cloudRows||[]).map(row=>[String(row.id),row]));
+  const baseline=getCloudSyncBaseline();
+  const operations=[],conflicts=[];
   for(const account of snapshot.accounts){
-    const payload={name:account.name,account_data:account.data,updated_at:now};
-    if(existingIds.has(account.id)){
-      const {data:updatedRows,error}=await supabase.from("trading_accounts").update(payload).eq("id",account.id).eq("user_id",userId).select("id");
-      if(error)throw error;
-      if(!updatedRows?.length)throw new Error("Cloud ownership could not be verified for account "+account.name+".");
-    }else{
-      const {error}=await supabase.from("trading_accounts").insert({id:account.id,user_id:userId,name:account.name,account_data:account.data,created_at:account.createdAt,updated_at:now});
-      if(error)throw error;
+    const id=String(account.id),cloud=cloudById.get(id),localState={name:account.name,data:account.data};
+    const prior=baseline[id];
+    if(!cloud){
+      if(prior)conflicts.push(account.name+" (cloud copy is missing)");
+      else operations.push({type:"insert",account});
+      continue;
     }
+    const cloudState={name:cloud.name,data:cloud.account_data};
+    if(!prior){
+      if(stableJson(localState)===stableJson(cloudState))baseline[id]=localState;
+      else conflicts.push(account.name+" (no shared sync baseline exists)");
+      continue;
+    }
+    const localChanged=stableJson(localState)!==stableJson(prior);
+    const cloudChanged=stableJson(cloudState)!==stableJson(prior);
+    if(cloudChanged&&stableJson(localState)===stableJson(cloudState)){
+      baseline[id]=localState;
+      continue;
+    }
+    if(cloudChanged){
+      conflicts.push(account.name+(localChanged?" (both device and cloud changed)":" (newer cloud changes need to be restored)"));
+      continue;
+    }
+    if(localChanged)operations.push({type:"update",account,cloud});
   }
+  if(conflicts.length){
+    setCloudSyncBaseline(baseline);
+    cloudSyncPending=false;
+    throw new Error("Sync paused to protect your data. Review: "+conflicts.join("; ")+". No conflicting account was overwritten. Use the cloud comparison/recovery tools before continuing.");
+  }
+  for(const operation of operations){
+    const account=operation.account,localState={name:account.name,data:account.data},now=new Date().toISOString();
+    if(operation.type==="insert"){
+      const {error}=await supabase.from("trading_accounts").insert({
+        id:account.id,user_id:userId,name:account.name,account_data:account.data,
+        created_at:account.createdAt,updated_at:now
+      });
+      if(error)throw error;
+    }else{
+      const {data:updatedRows,error}=await supabase.from("trading_accounts")
+        .update({name:account.name,account_data:account.data,updated_at:now})
+        .eq("id",account.id).eq("user_id",userId).eq("updated_at",operation.cloud.updated_at).select("id");
+      if(error)throw error;
+      if(!updatedRows?.length)throw new Error("Cloud account "+account.name+" changed during sync. The update was stopped to prevent overwriting newer data.");
+    }
+    baseline[String(account.id)]=localState;
+  }
+  setCloudSyncBaseline(baseline);
   await syncScreenshotsToCloud(userId,snapshot);
   if(cloudSyncUserId===userId&&cloudSyncRevision===revision){
     cloudSyncPending=false;
-    toast("Cloud sync complete. Your latest account changes are backed up.");
+    toast("Cloud sync complete. Changes were checked against the last shared version.");
   }
 }
 window.addEventListener("online",()=>{
@@ -310,8 +350,23 @@ async function enterWorkspace(user){
       if(restoredFromCloud)await restoreScreenshotsFromCloud(user.id,cloudRows);
     }
   }
-  cloudSyncUserId=user.id;
   data=loadData();
+  const initialSnapshot=getAccountStoreSnapshot(data);
+  const {data:initialCloudRows,error:initialCloudError}=await supabase.from("trading_accounts")
+    .select("id,name,account_data").eq("user_id",user.id);
+  if(initialCloudError)throw initialCloudError;
+  const initialCloudById=new Map((initialCloudRows||[]).map(row=>[String(row.id),row]));
+  const initialBaseline=getCloudSyncBaseline();
+  for(const account of initialSnapshot.accounts){
+    const cloud=initialCloudById.get(String(account.id));
+    if(cloud){
+      const localState={name:account.name,data:account.data};
+      const cloudState={name:cloud.name,data:cloud.account_data};
+      if(stableJson(localState)===stableJson(cloudState))initialBaseline[String(account.id)]=localState;
+    }
+  }
+  setCloudSyncBaseline(initialBaseline);
+  cloudSyncUserId=user.id;
   dashboardRange=data.settings.dashboardRange||"all";
   document.body.classList.remove("auth-locked");
   const logout=$("#sign-out");if(logout){logout.removeAttribute("hidden");logout.onclick=handleSignOut;}
