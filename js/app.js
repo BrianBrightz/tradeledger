@@ -84,10 +84,18 @@ async function syncScreenshotsToCloud(userId,snapshot){
       const id=String(trade.screenshotId||"");
       if(!id||uploaded.has(id))continue;
       const image=await getImage(id);
-      if(!image?.blob)continue;
       const path=userId+"/"+id;
+      if(!image?.blob){
+        const {data:objects,error:listError}=await supabase.storage.from("trade-screenshots").list(userId,{search:id});
+        if(listError)throw new Error("Could not verify screenshot "+id+" in cloud storage: "+listError.message);
+        if((objects||[]).some(object=>object.name===id)){
+          uploaded.add(id);
+          continue;
+        }
+        throw new Error("Screenshot "+id+" is attached to a trade but its local image is missing and no cloud copy was found. The trade record is safe; screenshot sync is paused so it is not reported as complete.");
+      }
       const {error}=await supabase.storage.from("trade-screenshots").upload(path,image.blob,{contentType:image.type||image.blob.type||"image/jpeg",upsert:true});
-      if(error)throw error;
+      if(error)throw new Error("Screenshot "+id+" could not be uploaded: "+error.message);
       uploaded.add(id);
     }
   }
