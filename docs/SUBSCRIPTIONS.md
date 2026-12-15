@@ -71,4 +71,6 @@ The product owner approved this initial Free/Pro feature matrix on 15 December 2
 
 ### Still undecided
 
-Prices, billing interval, trial policy, exact scope of the future advanced reports/filters, and final payment provider remain undecided. No checkout or recurring billing is active.
+Approved initial Pro pricing (15 December 2026): USD $7.99 per month, or USD $79.99 per year (approximately 17% less than paying monthly for 12 months). These are the intended launch prices; local-currency display/conversion, taxes, provider fees, and final settlement details must be confirmed during payment-provider onboarding. No checkout or recurring billing is active.
+
+The trial policy, exact scope of the future advanced reports/filters, and final payment provider remain undecided.
