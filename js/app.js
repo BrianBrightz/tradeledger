@@ -1,4 +1,4 @@
-import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds} from "./storage.js";
+import {loadData,saveData as saveLocalData,resetData,freshId,listAccounts,createAccount,switchAccount,getAccountStoreSnapshot,setStorageUser,getLegacyAccountIds,hasStorageData,restoreAccountStoreFromCloud} from "./storage.js";
 import {money,pct,esc,num,sum,closed,download,csvCell,dateOnly} from "./utils.js";
 import {validateTrade,estimate,lotByRisk} from "./calculator.js";
 import {exportImages,importImages,putImage,getImage,deleteImage,clearImages} from "./attachments.js";
@@ -222,12 +222,22 @@ async function enterWorkspace(user){
     claimLegacy=legacyIds.every(id=>ownedIds.has(id));
   }
   setStorageUser(user.id,{claimLegacy});
+  let restoredFromCloud=false;
+  if(!hasStorageData()){
+    const {data:cloudRows,error:cloudReadError}=await supabase.from("trading_accounts")
+      .select("id,name,account_data,created_at")
+      .eq("user_id",user.id)
+      .order("created_at",{ascending:true});
+    if(cloudReadError)throw cloudReadError;
+    if(cloudRows?.length)restoredFromCloud=restoreAccountStoreFromCloud(cloudRows);
+  }
   cloudSyncUserId=user.id;
   data=loadData();
   dashboardRange=data.settings.dashboardRange||"all";
   document.body.classList.remove("auth-locked");
   const logout=$("#sign-out");if(logout){logout.removeAttribute("hidden");logout.onclick=handleSignOut;}
   render();bind();
+  if(restoredFromCloud)toast("Cloud recovery complete. Your trading accounts have been restored to this device.");
   if(window.Telegram?.WebApp){try{Telegram.WebApp.ready();Telegram.WebApp.expand();document.documentElement.style.setProperty("--tg-viewport-height",Telegram.WebApp.viewportHeight+"px");}catch(e){console.info("Telegram bridge unavailable; normal browser mode.");}}
 }
 async function handleSignOut(){
