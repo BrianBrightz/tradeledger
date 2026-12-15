@@ -19,7 +19,7 @@ const root=$("#view"), notice=$("#notice");
 const profile=symbol=>data.profiles.find(p=>p.symbol.toUpperCase()===String(symbol).toUpperCase());
 function saveData(value){
   saveLocalData(value);
-  if(cloudSyncUserId&&value===data)scheduleCloudSync();
+  if(cloudSyncUserId)scheduleCloudSync();
 }
 function scheduleCloudSync(){
   if(!cloudSyncUserId||!data)return;
