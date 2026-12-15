@@ -94,7 +94,11 @@ async function syncScreenshotsToCloud(userId,snapshot){
         }
         throw new Error("Screenshot "+id+" is attached to a trade but its local image is missing and no cloud copy was found. The trade record is safe; screenshot sync is paused so it is not reported as complete.");
       }
-      const {error}=await supabase.storage.from("trade-screenshots").upload(path,image.blob,{contentType:image.type||image.blob.type||"image/jpeg",upsert:true});
+      if(typeof image.blob.arrayBuffer!=="function")throw new Error("Screenshot "+id+" is stored in an unsupported browser format. The trade is safe; please reselect the screenshot when editing it.");
+      const imageBytes=await image.blob.arrayBuffer();
+      if(!imageBytes.byteLength)throw new Error("Screenshot "+id+" has no image data in local storage. The trade is safe; please reselect the original image when editing it.");
+      const contentType=image.type||image.blob.type||"image/jpeg";
+      const {error}=await supabase.storage.from("trade-screenshots").upload(path,imageBytes,{contentType,upsert:true});
       if(error)throw new Error("Screenshot "+id+" could not be uploaded: "+error.message);
       uploaded.add(id);
     }
