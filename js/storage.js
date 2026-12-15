@@ -51,6 +51,27 @@ export function setCloudSyncBaseline(value){
  * Add cloud accounts that are missing locally. Existing local accounts and the
  * active account are preserved exactly; no cloud rows are modified.
  */
+/**
+ * Replace one existing local account with an explicitly selected cloud copy.
+ * Other accounts and the active-account selection are preserved.
+ */
+export function replaceAccountFromCloud(row){
+  if(!row?.id||!row?.name||!row?.account_data||typeof row.account_data!=="object"||Array.isArray(row.account_data)){
+    throw new Error("The selected cloud account is incomplete. Local data was not changed.");
+  }
+  const raw=localStorage.getItem(KEY);
+  if(!raw)throw new Error("Local account storage is unavailable.");
+  const parsed=JSON.parse(raw);
+  if(!Array.isArray(parsed.accounts))throw new Error("Local account storage is not in the expected format.");
+  const id=String(row.id);
+  if(!parsed.accounts.some(account=>String(account.id)===id))throw new Error("That account is not present on this device.");
+  const accounts=parsed.accounts.map(account=>String(account.id)===id?{
+    ...account,name:String(row.name),data:normalize(row.account_data)
+  }:account);
+  localStorage.setItem(KEY,JSON.stringify({...parsed,schemaVersion:4,accounts}));
+  return true;
+}
+
 export function restoreMissingAccountsFromCloud(rows){
   const raw=localStorage.getItem(KEY);
   if(!raw)throw new Error("Local account storage is not available. Sign in again before restoring.");
