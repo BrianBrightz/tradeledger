@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
-<body class="auth-locked">
+<body>
 <div id="auth-screen" class="auth-screen" aria-live="polite"></div>
 <div class="app-shell">
   <aside class="sidebar">
@@ -24,12 +24,12 @@
       <button class="nav-item" data-view="settings">⚙ <span>Settings</span></button>
       <button class="nav-item" data-view="backup">⇅ <span>Backup & restore</span></button>
     </nav>
-    <div class="sidebar-foot"><span class="privacy-dot"></span> Local-first storage <small>Private cloud sync when signed in</small></div>
+    <div class="sidebar-foot"><span class="privacy-dot"></span> Free local-first journal <small>No sign-in required</small></div>
   </aside>
   <main class="main">
     <header class="topbar">
       <div><div class="eyebrow">TRADING WORKSPACE</div><h1 id="page-title">Dashboard</h1></div>
-      <div class="top-actions"><label class="account-picker-label" for="account-switcher">ACCOUNT</label><select id="account-switcher" aria-label="Switch trading account"></select><button id="add-account" class="btn small" type="button">＋ Add account</button><span id="cloud-status" class="cloud-status" role="status" aria-live="polite" data-state="checking"><i></i><span>CHECKING CLOUD</span></span><button id="sign-out" class="btn small" type="button" hidden>Sign out</button><button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button></div>
+      <div class="top-actions"><label class="account-picker-label" for="account-switcher">ACCOUNT</label><select id="account-switcher" aria-label="Switch trading account"></select><button id="add-account" class="btn small" type="button">＋ Add account</button><span id="cloud-status" class="cloud-status" role="status" aria-live="polite" data-state="offline"><i></i><span>GUEST · LOCAL ONLY</span></span><button id="sign-out" class="btn small" type="button" hidden>Sign out</button><button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button></div>
     </header>
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
     <section id="view" class="view" aria-live="polite"></section>
