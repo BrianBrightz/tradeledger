@@ -78,3 +78,25 @@
 #account-switcher{max-width:190px;min-width:130px;padding:9px 30px 9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font:inherit}
 #add-account{white-space:nowrap}
 @media(max-width:640px){.top-actions{flex-wrap:wrap;gap:7px}.account-picker-label{display:none}#account-switcher{max-width:145px;min-width:110px;font-size:12px}#add-account{font-size:11px;padding:8px}}
+
+
+/* TradeLedger email authentication */
+body.auth-locked .app-shell{display:none}
+.auth-screen{display:none;min-height:100vh;place-items:center;padding:24px;background:radial-gradient(ellipse at top,#1b2b40 0%,var(--bg) 62%)}
+body.auth-locked .auth-screen{display:grid}
+.auth-card{width:min(100%,440px);padding:30px;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+.auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:30px;color:var(--text);font-size:18px}
+.auth-brand small{display:block;margin-top:3px;color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:1.4px}
+.auth-card h1{font-size:27px;margin:0 0 8px}
+.auth-intro{color:var(--muted);font-size:12px;line-height:1.6;margin:0 0 22px}
+.auth-card form{display:grid;gap:15px}
+.auth-card label{font-size:11px}
+.auth-card input{padding:13px}
+.auth-submit{width:100%;padding:12px;margin-top:4px}
+.auth-switch{text-align:center;color:var(--muted);font-size:11px;margin:20px 0 12px}
+.auth-switch button{border:0;background:none;color:var(--blue);font-weight:800}
+.auth-message{min-height:18px;color:var(--green);font-size:11px;line-height:1.5}
+.auth-message.error{color:var(--red)}
+.auth-card .tiny{line-height:1.6}
+#sign-out[hidden]{display:none}
+@media(max-width:520px){.auth-screen{padding:14px}.auth-card{padding:22px}}
