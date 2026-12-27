@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Read-only, demo-only MT5 history collector for TradeLedger.
 
-This first milestone exports a local JSON snapshot for validation. It does not
-upload data and contains no order-placement or order-modification calls.
+Uses the account session already logged into the specified MT5 terminal.
+It never asks for or stores a password, and it does not upload data.
 """
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import sys
 from datetime import datetime, timezone
@@ -23,7 +22,7 @@ def safe_account_info(info: Any) -> dict[str, Any]:
     raw = as_dict(info)
     fields = (
         "login", "server", "company", "currency", "name", "trade_mode",
-        "leverage", "balance", "equity", "margin", "margin_free",
+        "trade_allowed", "leverage", "balance", "equity", "margin", "margin_free",
     )
     return {key: raw.get(key) for key in fields if key in raw}
 
@@ -48,29 +47,45 @@ def safe_deal(deal: Any) -> dict[str, Any]:
     return {key: raw.get(key) for key in fields if key in raw}
 
 
-def collect(mt5: Any, login: int, password: str, server: str,
-            history_from: datetime, terminal_path: str | None = None) -> dict[str, Any]:
-    init_kwargs = {}
-    if terminal_path:
-        init_kwargs["path"] = terminal_path
-    if not mt5.initialize(**init_kwargs):
+def collect(mt5: Any, expected_login: int, expected_server: str,
+            history_from: datetime, terminal_path: str) -> dict[str, Any]:
+    if not mt5.initialize(path=terminal_path):
         raise RuntimeError(f"Could not initialize MT5 terminal: {mt5.last_error()}")
 
     try:
-        if not mt5.login(login=login, password=password, server=server):
-            raise RuntimeError(f"MT5 investor login failed: {mt5.last_error()}")
-
+        # Attach to the session already open in this terminal. Do not call
+        # mt5.login(): the user has already authenticated in the MT5 desktop app.
         account = mt5.account_info()
         if account is None:
-            raise RuntimeError(f"Could not read MT5 account details: {mt5.last_error()}")
+            raise RuntimeError(
+                f"No account is logged into this MT5 terminal: {mt5.last_error()}"
+            )
 
         account_data = safe_account_info(account)
+        if account_data.get("login") != expected_login:
+            raise RuntimeError(
+                f"Wrong MT5 account is open. Expected {expected_login}, "
+                f"but terminal reports {account_data.get('login')}."
+            )
+        if account_data.get("server") != expected_server:
+            raise RuntimeError(
+                f"Wrong MT5 server is open. Expected {expected_server}, "
+                f"but terminal reports {account_data.get('server')}."
+            )
         # First milestone is deliberately restricted to demo accounts.
         # MetaTrader account trade_mode: 0=demo, 1=contest, 2=real.
         if account_data.get("trade_mode") != 0:
             raise RuntimeError(
                 "Safety stop: this first connector accepts DEMO accounts only. "
                 "No trading records were exported."
+            )
+        # Investor/read-only sessions should not permit trading. Stop if the
+        # terminal session appears to have trading permission.
+        if account_data.get("trade_allowed") is not False:
+            raise RuntimeError(
+                "Safety stop: MT5 does not report this as a read-only investor "
+                "session. Log into the terminal using the investor password "
+                "and try again. No records were exported."
             )
 
         positions = mt5.positions_get()
@@ -111,8 +126,8 @@ def main() -> int:
         help="First history date (YYYY-MM-DD); default: 2010-01-01",
     )
     parser.add_argument(
-        "--terminal-path", default=None,
-        help="Optional path to terminal64.exe if MT5 is installed in a non-standard location.",
+        "--terminal-path", required=True,
+        help="Full path to terminal64.exe for the MT5 session already logged in.",
     )
     parser.add_argument("--output-dir", default="exports")
     args = parser.parse_args()
@@ -125,20 +140,19 @@ def main() -> int:
     try:
         import MetaTrader5 as mt5
     except ImportError:
-        print("Missing dependency. Run: py -m pip install -r requirements.txt")
+        print("Missing dependency. Run: py -3.14 -m pip install -r requirements.txt")
         return 2
 
     print("\nTradeLedger MT5 Demo Sync — read-only collector")
-    print("This first version exports a local file only; it does not upload anything.")
+    print("This version reads the session already logged into MT5; it does not upload anything.")
     try:
         login_text = input("MT5 demo account number: ").strip()
         login = int(login_text)
         server = input("MT5 server name (exactly as shown in MT5): ").strip()
-        password = getpass.getpass("MT5 INVESTOR / READ-ONLY password: ")
-        if not server or not password:
-            raise ValueError("Server and investor password are required.")
+        if not server:
+            raise ValueError("Server is required.")
 
-        snapshot = collect(mt5, login, password, server, start, args.terminal_path)
+        snapshot = collect(mt5, login, server, start, args.terminal_path)
         output_dir = Path(args.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
